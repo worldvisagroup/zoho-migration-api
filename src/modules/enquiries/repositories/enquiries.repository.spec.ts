@@ -1,13 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Model } from 'mongoose';
 import type {
-  MigratedAttachmentDocument,
-  MigratedCallDocument,
   MigratedContactDocument,
-  MigratedEventDocument,
   MigratedLeadDocument,
-  MigratedNoteDocument,
-  MigratedTaskDocument,
+  MigratedSpouseSkillAssessmentDocument,
   MigratedUserDocument,
   MigratedVisaApplicationDocument,
   UnifiedEntryDocument,
@@ -23,37 +19,25 @@ describe('EnquiriesRepository', () => {
     countDocuments: ReturnType<typeof vi.fn>;
   };
   let mockVisaAppModel: { find: ReturnType<typeof vi.fn> };
+  let mockSpouseSkillAssessmentModel: { find: ReturnType<typeof vi.fn> };
   let mockUnifiedEntryModel: { find: ReturnType<typeof vi.fn> };
   let mockUserModel: { find: ReturnType<typeof vi.fn> };
-  let mockNoteModel: { find: ReturnType<typeof vi.fn> };
-  let mockCallModel: { find: ReturnType<typeof vi.fn> };
-  let mockTaskModel: { find: ReturnType<typeof vi.fn> };
-  let mockEventModel: { find: ReturnType<typeof vi.fn> };
-  let mockAttachmentModel: { find: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     mockLeadModel = { find: vi.fn(), countDocuments: vi.fn() };
     mockContactModel = { find: vi.fn(), countDocuments: vi.fn() };
     mockVisaAppModel = { find: vi.fn() };
+    mockSpouseSkillAssessmentModel = { find: vi.fn() };
     mockUnifiedEntryModel = { find: vi.fn() };
     mockUserModel = { find: vi.fn() };
-    mockNoteModel = { find: vi.fn() };
-    mockCallModel = { find: vi.fn() };
-    mockTaskModel = { find: vi.fn() };
-    mockEventModel = { find: vi.fn() };
-    mockAttachmentModel = { find: vi.fn() };
 
     repository = new EnquiriesRepository(
       mockLeadModel as unknown as Model<MigratedLeadDocument>,
       mockContactModel as unknown as Model<MigratedContactDocument>,
       mockVisaAppModel as unknown as Model<MigratedVisaApplicationDocument>,
+      mockSpouseSkillAssessmentModel as unknown as Model<MigratedSpouseSkillAssessmentDocument>,
       mockUnifiedEntryModel as unknown as Model<UnifiedEntryDocument>,
       mockUserModel as unknown as Model<MigratedUserDocument>,
-      mockNoteModel as unknown as Model<MigratedNoteDocument>,
-      mockCallModel as unknown as Model<MigratedCallDocument>,
-      mockTaskModel as unknown as Model<MigratedTaskDocument>,
-      mockEventModel as unknown as Model<MigratedEventDocument>,
-      mockAttachmentModel as unknown as Model<MigratedAttachmentDocument>,
     );
   });
 
@@ -142,12 +126,18 @@ describe('EnquiriesRepository', () => {
       expect(mockVisaAppModel.find).not.toHaveBeenCalled();
     });
 
-    it('should resolve visa application by contact ID and email', async () => {
+    it('should resolve all visa applications by contact ID and email', async () => {
       mockVisaAppModel.find.mockReturnValue({
         select: vi.fn().mockReturnValue({
           sort: vi.fn().mockReturnValue({
             lean: vi.fn().mockReturnValue({
               exec: vi.fn().mockResolvedValue([
+                {
+                  zoho_id: 'va_2',
+                  _zoho_contact_id: 'contact_1',
+                  Email: 'contact@example.com',
+                  Qualified_Country: 'Australia',
+                },
                 {
                   zoho_id: 'va_1',
                   _zoho_contact_id: 'contact_1',
@@ -166,8 +156,48 @@ describe('EnquiriesRepository', () => {
         'contacts',
       );
       expect(result.size).toBe(2);
-      expect(result.get('contact_1')?.Qualified_Country).toBe('Canada');
-      expect(result.get('contact@example.com')?.Qualified_Country).toBe('Canada');
+      expect(result.get('contact_1')?.map(v => v.zoho_id)).toEqual(['va_2', 'va_1']);
+      expect(result.get('contact@example.com')?.map(v => v.zoho_id)).toEqual(['va_2', 'va_1']);
+    });
+  });
+
+  describe('batchFindSpouseSkillAssessments', () => {
+    it('should return empty map when visaAppZohoIds is empty', async () => {
+      const result = await repository.batchFindSpouseSkillAssessments([]);
+      expect(result.size).toBe(0);
+      expect(mockSpouseSkillAssessmentModel.find).not.toHaveBeenCalled();
+    });
+
+    it('should group spouse skill assessments by _zoho_visa_application_id', async () => {
+      mockSpouseSkillAssessmentModel.find.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          sort: vi.fn().mockReturnValue({
+            lean: vi.fn().mockReturnValue({
+              exec: vi.fn().mockResolvedValue([
+                {
+                  zoho_id: 'ssa_1',
+                  _zoho_visa_application_id: 'va_1',
+                  Name: 'Spouse One',
+                  Email: 'spouse1@example.com',
+                },
+                {
+                  zoho_id: 'ssa_2',
+                  _zoho_visa_application_id: 'va_1',
+                  Name: 'Spouse Two',
+                  Email: 'spouse2@example.com',
+                },
+              ]),
+            }),
+          }),
+        }),
+      });
+
+      const result = await repository.batchFindSpouseSkillAssessments(['va_1', 'va_1']);
+      expect(mockSpouseSkillAssessmentModel.find).toHaveBeenCalledWith({
+        _zoho_visa_application_id: { $in: ['va_1'] },
+      });
+      expect(result.size).toBe(1);
+      expect(result.get('va_1')?.length).toBe(2);
     });
   });
 
@@ -201,108 +231,6 @@ describe('EnquiriesRepository', () => {
         $or: [{ email: { $in: ['test@example.com'] } }, { phone: { $in: ['+919876543210'] } }],
       });
       expect(result).toEqual(mockEntries);
-    });
-  });
-
-  describe('batch activities lookups', () => {
-    it('should return empty maps when zohoIds is empty', async () => {
-      expect((await repository.batchFindNotes([], 'leads')).size).toBe(0);
-      expect((await repository.batchFindCalls([], 'leads')).size).toBe(0);
-      expect((await repository.batchFindTasks([], 'leads')).size).toBe(0);
-      expect((await repository.batchFindMeetings([], 'leads')).size).toBe(0);
-      expect((await repository.batchFindAttachments([], 'leads')).size).toBe(0);
-    });
-
-    it('should group notes by lead ID', async () => {
-      mockNoteModel.find.mockReturnValue({
-        sort: vi.fn().mockReturnValue({
-          lean: vi.fn().mockReturnValue({
-            exec: vi.fn().mockResolvedValue([
-              { zoho_id: 'note_1', _zoho_lead_id: 'lead_1', Note_Title: 'Title 1' },
-              { zoho_id: 'note_2', _zoho_lead_id: 'lead_1', Note_Title: 'Title 2' },
-            ]),
-          }),
-        }),
-      });
-
-      const result = await repository.batchFindNotes(['lead_1'], 'leads');
-      expect(result.size).toBe(1);
-      expect(result.get('lead_1')?.length).toBe(2);
-    });
-
-    it('should group calls by lead ID', async () => {
-      mockCallModel.find.mockReturnValue({
-        sort: vi.fn().mockReturnValue({
-          lean: vi.fn().mockReturnValue({
-            exec: vi
-              .fn()
-              .mockResolvedValue([
-                { zoho_id: 'call_1', _zoho_lead_id: 'lead_1', Call_Duration: '02:30' },
-              ]),
-          }),
-        }),
-      });
-
-      const result = await repository.batchFindCalls(['lead_1'], 'leads');
-      expect(result.size).toBe(1);
-      expect(result.get('lead_1')?.[0]?.zoho_id).toBe('call_1');
-    });
-
-    it('should group tasks by lead ID', async () => {
-      mockTaskModel.find.mockReturnValue({
-        sort: vi.fn().mockReturnValue({
-          lean: vi.fn().mockReturnValue({
-            exec: vi
-              .fn()
-              .mockResolvedValue([
-                { zoho_id: 'task_1', _zoho_lead_id: 'lead_1', Subject: 'Follow up' },
-              ]),
-          }),
-        }),
-      });
-
-      const result = await repository.batchFindTasks(['lead_1'], 'leads');
-      expect(result.size).toBe(1);
-      expect(result.get('lead_1')?.[0]?.zoho_id).toBe('task_1');
-    });
-
-    it('should group events by lead ID', async () => {
-      mockEventModel.find.mockReturnValue({
-        sort: vi.fn().mockReturnValue({
-          lean: vi.fn().mockReturnValue({
-            exec: vi
-              .fn()
-              .mockResolvedValue([
-                { zoho_id: 'event_1', _zoho_lead_id: 'lead_1', Event_Title: 'Consultation' },
-              ]),
-          }),
-        }),
-      });
-
-      const result = await repository.batchFindMeetings(['lead_1'], 'leads');
-      expect(result.size).toBe(1);
-      expect(result.get('lead_1')?.[0]?.zoho_id).toBe('event_1');
-    });
-
-    it('should group attachments by lead ID', async () => {
-      mockAttachmentModel.find.mockReturnValue({
-        sort: vi.fn().mockReturnValue({
-          lean: vi.fn().mockReturnValue({
-            exec: vi.fn().mockResolvedValue([
-              {
-                zoho_id: 'att_1',
-                _zoho_lead_id: 'lead_1',
-                File_Name: 'resume.pdf',
-                Size: 1024,
-              },
-            ]),
-          }),
-        }),
-      });
-
-      const result = await repository.batchFindAttachments(['lead_1'], 'leads');
-      expect(result.size).toBe(1);
-      expect(result.get('lead_1')?.[0]?.File_Name).toBe('resume.pdf');
     });
   });
 });

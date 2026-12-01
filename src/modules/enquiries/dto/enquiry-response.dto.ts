@@ -1,11 +1,8 @@
-import { ApiProperty } from '@nestjs/swagger';
-import type { AttachmentItemDto } from '../../attachments/dto/attachment-response.dto.js';
-import type { CallItemDto } from '../../calls/dto/call-response.dto.js';
-import type { MeetingItemDto } from '../../meetings/dto/meeting-response.dto.js';
-import type { NoteItemDto } from '../../notes/dto/note-response.dto.js';
-import type { TaskItemDto } from '../../tasks/dto/task-response.dto.js';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { InterestedService } from '../utils/enquiry-service.util.js';
 import type { EnquirySource } from '../utils/enquiry-source.util.js';
+
+export type EnquiryExternalType = 'Leads' | 'Contacts';
 
 export class EnquiryClientDto {
   @ApiProperty({
@@ -30,62 +27,98 @@ export class EnquiryClientDto {
   }
 }
 
-export class EnquiryAttributionDto {
-  @ApiProperty({ description: 'Campaign name', nullable: true, example: 'AU PR Oct' })
-  campaignName: string | null;
+export class SpouseSkillAssessmentDto {
+  @ApiProperty({
+    description: 'Original Zoho ID of the spouse skill assessment',
+    example: '1000000000000000501',
+  })
+  zohoId: string;
 
-  @ApiProperty({ description: 'Ad group name', nullable: true, example: 'Skilled' })
-  adGroupName: string | null;
+  @ApiProperty({
+    description: 'Spouse name',
+    nullable: true,
+    type: String,
+    example: 'Sample Spouse',
+  })
+  name: string | null;
 
-  @ApiProperty({ description: 'Ad name', nullable: true, example: 'Carousel 2' })
-  adName: string | null;
+  @ApiProperty({
+    description: 'Relationship to main applicant',
+    example: 'Spouse',
+    default: 'Spouse',
+  })
+  relationship: 'Spouse';
 
-  @ApiProperty({ description: 'Google Click Identifier', nullable: true, example: null })
-  gclid: string | null;
+  @ApiProperty({
+    description: 'Normalized primary email',
+    nullable: true,
+    type: String,
+    example: 'spouse@example.com',
+  })
+  email: string | null;
 
-  @ApiProperty({ description: 'UTM Source', nullable: true, example: 'facebook' })
-  utmSource: string | null;
+  @ApiProperty({
+    description: 'Normalized secondary email (null if missing or identical to email)',
+    nullable: true,
+    type: String,
+    example: null,
+  })
+  secondaryEmail: string | null;
 
-  @ApiProperty({ description: 'UTM Medium', nullable: true, example: 'paid_social' })
-  utmMedium: string | null;
+  @ApiProperty({
+    description: 'Normalized E.164 phone number',
+    nullable: true,
+    type: String,
+    example: '+919876543210',
+  })
+  phone: string | null;
 
-  @ApiProperty({ description: 'UTM Campaign', nullable: true, example: 'au-pr-oct' })
-  utmCampaign: string | null;
+  constructor(data: {
+    zohoId: string;
+    name: string | null;
+    relationship?: 'Spouse';
+    email: string | null;
+    secondaryEmail: string | null;
+    phone: string | null;
+  }) {
+    this.zohoId = data.zohoId;
+    this.name = data.name;
+    this.relationship = data.relationship ?? 'Spouse';
+    this.email = data.email;
+    this.secondaryEmail = data.secondaryEmail;
+    this.phone = data.phone;
+  }
+}
 
-  @ApiProperty({ description: 'UTM Term', nullable: true, example: null })
-  utmTerm: string | null;
+export class EnquiryVisaApplicationDto {
+  @ApiProperty({
+    description: 'Original Zoho ID of the visa application',
+    example: '1000000000000000101',
+  })
+  zohoId: string;
 
-  @ApiProperty({ description: 'UTM Content', nullable: true, example: 'video-a' })
-  utmContent: string | null;
+  @ApiProperty({
+    description: 'Connected spouse skill assessments',
+    type: [SpouseSkillAssessmentDto],
+  })
+  spouseSkillAssessments: SpouseSkillAssessmentDto[];
 
-  @ApiProperty({ description: 'Facebook Lead ID', nullable: true, example: '1234567890' })
-  facebookLeadId: string | null;
-
-  @ApiProperty({ description: 'Facebook Click ID', nullable: true, example: null })
-  fbc: string | null;
-
-  @ApiProperty({ description: 'Facebook Browser ID', nullable: true, example: null })
-  fbp: string | null;
-
-  constructor(data: Partial<EnquiryAttributionDto>) {
-    this.campaignName = data.campaignName ?? null;
-    this.adGroupName = data.adGroupName ?? null;
-    this.adName = data.adName ?? null;
-    this.gclid = data.gclid ?? null;
-    this.utmSource = data.utmSource ?? null;
-    this.utmMedium = data.utmMedium ?? null;
-    this.utmCampaign = data.utmCampaign ?? null;
-    this.utmTerm = data.utmTerm ?? null;
-    this.utmContent = data.utmContent ?? null;
-    this.facebookLeadId = data.facebookLeadId ?? null;
-    this.fbc = data.fbc ?? null;
-    this.fbp = data.fbp ?? null;
+  constructor(data: { zohoId: string; spouseSkillAssessments: SpouseSkillAssessmentDto[] }) {
+    this.zohoId = data.zohoId;
+    this.spouseSkillAssessments = data.spouseSkillAssessments;
   }
 }
 
 export class EnquiryItemDto {
   @ApiProperty({ description: 'Original Zoho record ID', example: '164193000000192070' })
   externalId: string;
+
+  @ApiProperty({
+    description: 'Source Zoho module type',
+    enum: ['Leads', 'Contacts'],
+    example: 'Leads',
+  })
+  externalType: EnquiryExternalType;
 
   @ApiProperty({ description: 'Client contact details (email and phone)', type: EnquiryClientDto })
   client: EnquiryClientDto;
@@ -114,30 +147,6 @@ export class EnquiryItemDto {
   destinationCountry: string | null;
 
   @ApiProperty({
-    description: 'Enquiry stage (hardcoded null)',
-    nullable: true,
-    example: null,
-    type: String,
-  })
-  stage: string | null;
-
-  @ApiProperty({
-    description: 'Enquiry status (hardcoded null)',
-    nullable: true,
-    example: null,
-    type: String,
-  })
-  status: string | null;
-
-  @ApiProperty({
-    description: 'Enquiry closure reason (hardcoded null)',
-    nullable: true,
-    example: null,
-    type: String,
-  })
-  closure: string | null;
-
-  @ApiProperty({
     description: 'Normalized enquiry source',
     example: 'meta_ads',
     enum: [
@@ -160,12 +169,6 @@ export class EnquiryItemDto {
     example: 'Facebook Ads',
   })
   sourceDetails: string | null;
-
-  @ApiProperty({
-    description: 'Attribution and campaign tracking data',
-    type: EnquiryAttributionDto,
-  })
-  attribution: EnquiryAttributionDto;
 
   @ApiProperty({
     description: 'Creation timestamp in UTC ISO format',
@@ -202,69 +205,344 @@ export class EnquiryItemDto {
   })
   modifiedById: string | null;
 
-  @ApiProperty({ description: 'Associated notes list', type: Array, example: [] })
-  notes: NoteItemDto[];
+  // Education & Spouse Education
+  @ApiProperty({
+    description:
+      'Highest education qualification from CRM education field, falling back to unified_entries.highestQualification',
+    nullable: true,
+    type: String,
+    example: 'Masters Degree',
+  })
+  education: string | null;
 
-  @ApiProperty({ description: 'Associated calls list', type: Array, example: [] })
-  calls: CallItemDto[];
+  @ApiProperty({
+    description:
+      'Spouse highest education qualification (Contacts: spouse_education -> Spouse_Education1; Leads: spouse_education)',
+    nullable: true,
+    type: String,
+    example: 'Bachelor Degree',
+  })
+  spouse_education: string | null;
 
-  @ApiProperty({ description: 'Associated tasks list', type: Array, example: [] })
-  tasks: TaskItemDto[];
+  // Common CRM Fields (Leads & Contacts)
+  @ApiProperty({ description: 'Raw Zoho Lead_Source value', nullable: true, type: String, example: 'Facebook Ads' })
+  Lead_Source: string | null;
 
-  @ApiProperty({ description: 'Associated meetings list', type: Array, example: [] })
-  meetings: MeetingItemDto[];
+  @ApiProperty({ description: 'Total work experience in years', nullable: true, type: Number, example: 8 })
+  Total_work_experience: number | null;
 
-  @ApiProperty({ description: 'Associated attachments list', type: Array, example: [] })
-  attachments: AttachmentItemDto[];
+  @ApiProperty({ description: 'Work experience in years', nullable: true, type: Number, example: 5 })
+  work_experience: number | null;
 
-  @ApiProperty({ description: 'Associated invoices list (pending)', type: Array, example: [] })
-  invoices: unknown[];
+  @ApiProperty({ description: 'Overseas work experience in years', nullable: true, type: Number, example: 3 })
+  work_overseas_experience: number | null;
 
-  constructor(data: {
-    externalId: string;
-    client: EnquiryClientDto;
-    ownerEmail: string | null;
-    interestedService: InterestedService | null;
-    destinationCountry: string | null;
-    source: EnquirySource;
-    sourceDetails: string | null;
-    attribution: EnquiryAttributionDto;
-    createdAt: string;
-    updatedAt: string;
-    createdById: string | null;
-    createdByEmail: string | null;
-    modifiedAt: string;
-    modifiedById: string | null;
-    notes?: NoteItemDto[];
-    calls?: CallItemDto[];
-    tasks?: TaskItemDto[];
-    meetings?: MeetingItemDto[];
-    attachments?: AttachmentItemDto[];
-    invoices?: unknown[];
-  }) {
-    this.externalId = data.externalId;
-    this.client = data.client;
-    this.ownerEmail = data.ownerEmail;
-    this.interestedService = data.interestedService;
-    this.destinationCountry = data.destinationCountry;
-    this.stage = null;
-    this.status = null;
-    this.closure = null;
-    this.source = data.source;
-    this.sourceDetails = data.sourceDetails;
-    this.attribution = data.attribution;
-    this.createdAt = data.createdAt;
-    this.updatedAt = data.updatedAt;
-    this.createdById = data.createdById;
-    this.createdByEmail = data.createdByEmail;
-    this.modifiedAt = data.modifiedAt;
-    this.modifiedById = data.modifiedById;
-    this.notes = data.notes ?? [];
-    this.calls = data.calls ?? [];
-    this.tasks = data.tasks ?? [];
-    this.meetings = data.meetings ?? [];
-    this.attachments = data.attachments ?? [];
-    this.invoices = data.invoices ?? [];
+  @ApiProperty({ description: 'Job occupation / role', nullable: true, type: String, example: 'Software Engineer' })
+  Job_Occupation: string | null;
+
+  @ApiProperty({ description: 'Canadian work experience in years', nullable: true, type: Number, example: 0 })
+  Canadian_work_experience: number | null;
+
+  @ApiProperty({ description: 'English language ability level', nullable: true, type: String, example: 'Proficient' })
+  english_language_ability: string | null;
+
+  @ApiProperty({ description: 'Language proficiency level (Australia)', nullable: true, type: String, example: 'Superior' })
+  Language_Australia: string | null;
+
+  @ApiProperty({ description: 'PTE Listening score', nullable: true, type: String, example: '79' })
+  PTE_Listening: string | null;
+
+  @ApiProperty({ description: 'PTE Reading score', nullable: true, type: String, example: '79' })
+  PTE_Reading: string | null;
+
+  @ApiProperty({ description: 'PTE Writing score', nullable: true, type: String, example: '79' })
+  PTE_Writing: string | null;
+
+  @ApiProperty({ description: 'PTE Speaking score', nullable: true, type: String, example: '79' })
+  PTE_Speaking: string | null;
+
+  @ApiProperty({ description: 'Study in regional Australia selection', nullable: true, type: String, example: 'Australian Study' })
+  Study_in_regional_Australia1: string | null;
+
+  @ApiProperty({ description: 'Whether Australian study requirement is met', nullable: true, type: Boolean, example: false })
+  Australian_study_requirement: boolean | null;
+
+  @ApiProperty({ description: 'Whether applicant has a relative in Canada', nullable: true, type: Boolean, example: false })
+  Relative_in_Canada: boolean | null;
+
+  @ApiProperty({ description: 'German language proficiency level', nullable: true, type: String, example: 'A1' })
+  Germany_Language: string | null;
+
+  @ApiProperty({ description: 'Skill assessing authority name', nullable: true, type: String, example: 'Australian Computer Society (ACS)' })
+  Skill_Assessing_Authority: string | null;
+
+  @ApiProperty({ description: 'Arranged employment in Canada flag', nullable: true, type: String, example: 'No' })
+  Arrange_Employement_in_Canada: string | null;
+
+  @ApiProperty({ description: 'Spouse name (sanitized against placeholder tokens)', nullable: true, type: String, example: 'Jane Doe' })
+  Spouse_s_Name: string | null;
+
+  @ApiProperty({ description: 'Spouse normalized E.164 mobile number', nullable: true, type: String, example: '+919876543210' })
+  Spouse_s_Mobile_Number: string | null;
+
+  @ApiProperty({ description: 'Spouse date of birth in UTC ISO 8601 format', nullable: true, type: String, example: '1992-05-10T00:00:00.000Z' })
+  Spouse_s_DOB: string | null;
+
+  @ApiProperty({ description: 'Spouse work experience in years', nullable: true, type: Number, example: 4 })
+  spouse_work_experience: number | null;
+
+  @ApiProperty({ description: 'Spouse Canadian work experience in years', nullable: true, type: Number, example: 0 })
+  Canadian_work_experience_Spouse: number | null;
+
+  @ApiProperty({ description: 'Spouse English language ability', nullable: true, type: String, example: 'Proficient' })
+  spouse_english_language_ability: string | null;
+
+  @ApiProperty({ description: 'Spouse IELTS Listening score', nullable: true, type: Number, example: 8 })
+  IELTS_Listening_score_Spouse: number | null;
+
+  @ApiProperty({ description: 'Spouse IELTS Reading score', nullable: true, type: Number, example: 7 })
+  IELTS_Reading_score_Spouse: number | null;
+
+  @ApiProperty({ description: 'Spouse IELTS Writing score', nullable: true, type: Number, example: 7 })
+  IELTS_Writing_score_Spouse: number | null;
+
+  @ApiProperty({ description: 'Spouse IELTS Speaking score', nullable: true, type: Number, example: 7 })
+  IELTS_Speaking_score_Spouse: number | null;
+
+  // Flattened Common Attribution Fields (Leads & Contacts)
+  @ApiProperty({ description: 'Google Click ID (CRM GCLID -> unified_entries.attribution.gclid)', nullable: true, type: String, example: null })
+  GCLID: string | null;
+
+  @ApiProperty({ description: 'Facebook Click ID (CRM FBCLID -> unified_entries.attribution.fbc)', nullable: true, type: String, example: null })
+  FBCLID: string | null;
+
+  @ApiProperty({ description: 'UTM Lead Source (CRM UTM_Lead_Source -> unified_entries.attribution.utmSource)', nullable: true, type: String, example: 'facebook' })
+  UTM_Lead_Source: string | null;
+
+  @ApiProperty({ description: 'UTM Medium (CRM UTM_Medium -> unified_entries.attribution.utmMedium)', nullable: true, type: String, example: 'cpc' })
+  UTM_Medium: string | null;
+
+  @ApiProperty({ description: 'UTM Campaign Name (CRM UTM_Campaign_Name -> unified_entries.attribution.utmCampaign)', nullable: true, type: String, example: 'au-pr-oct' })
+  UTM_Campaign_Name: string | null;
+
+  @ApiProperty({ description: 'UTM Term (CRM UTM_Term -> unified_entries.attribution.utmTerm)', nullable: true, type: String, example: null })
+  UTM_Term: string | null;
+
+  @ApiProperty({ description: 'UTM Content (CRM UTM_Content -> unified_entries.attribution.utmContent)', nullable: true, type: String, example: null })
+  UTM_Content: string | null;
+
+  @ApiProperty({ description: 'Campaign Name (CRM Campaign_Name -> unified_entries.attribution.campaignName)', nullable: true, type: String, example: 'AU PR Oct' })
+  Campaign_Name: string | null;
+
+  @ApiProperty({ description: 'Campaigns Name (CRM Campaigns_Name -> unified_entries.attribution.campaignName)', nullable: true, type: String, example: 'AU PR Oct' })
+  Campaigns_Name: string | null;
+
+  @ApiProperty({ description: 'Ad Campaign Name (CRM Ad_Campaign_Name -> unified_entries.attribution.campaignName)', nullable: true, type: String, example: 'Australia Immigration' })
+  Ad_Campaign_Name: string | null;
+
+  @ApiProperty({ description: 'Ad Group Name (CRM AdGroup_Name -> unified_entries.attribution.adGroupName)', nullable: true, type: String, example: 'Skilled' })
+  AdGroup_Name: string | null;
+
+  @ApiProperty({ description: 'Ad Set Name (CRM Ad_Set -> unified_entries.attribution.adGroupName)', nullable: true, type: String, example: 'Skilled' })
+  Ad_Set: string | null;
+
+  @ApiProperty({ description: 'Ad Name (CRM Ad -> unified_entries.attribution.adName)', nullable: true, type: String, example: 'Carousel 2' })
+  Ad: string | null;
+
+  @ApiProperty({ description: 'Search keyword from CRM', nullable: true, type: String, example: 'australia pr' })
+  Keyword: string | null;
+
+  @ApiProperty({ description: 'Cost per click', nullable: true, type: Number, example: 0 })
+  Cost_per_Click: number | null;
+
+  @ApiProperty({ description: 'Cost per conversion', nullable: true, type: Number, example: 0 })
+  Cost_per_Conversion: number | null;
+
+  @ApiProperty({ description: 'Social Lead ID (CRM leadchain0__Social_Lead_ID -> unified_entries.attribution.facebookLeadId)', nullable: true, type: String, example: null })
+  leadchain0__Social_Lead_ID: string | null;
+
+  // Contact-Only Fields
+  @ApiPropertyOptional({ description: '[Contacts only] Contact lifecycle status', nullable: true, type: String, example: 'Registered' })
+  Contact_Status?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Current job designation', nullable: true, type: String, example: 'Software Engineer' })
+  Current_Designation?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Current employer company name', nullable: true, type: String, example: 'Deloitte' })
+  Current_Company_Name?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Australian skilled employment experience in years', nullable: true, type: Number, example: 0 })
+  Australian_skilled_employment_experience1?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Outside Australia skilled employment experience in years', nullable: true, type: Number, example: 5 })
+  Outside_Australia_skilled_employment_experience?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] IELTS Listening score', nullable: true, type: Number, example: 8 })
+  IELTS_Listening?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] IELTS Reading score', nullable: true, type: Number, example: 7 })
+  IELTS_Reading?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] IELTS Writing score', nullable: true, type: Number, example: 7 })
+  IELTS_Writing?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] IELTS Speaking score', nullable: true, type: Number, example: 7 })
+  IELTS_Speaking?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] TOEFL Listening score', nullable: true, type: Number, example: null })
+  TOEFL_Listening1?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] TOEFL Reading score', nullable: true, type: Number, example: null })
+  TOEFL_Reading1?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] TOEFL Writing score', nullable: true, type: Number, example: null })
+  TOEFL_Writing1?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] TOEFL Speaking score', nullable: true, type: Number, example: null })
+  TOEFL_Speaking1?: number | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Completed professional year in Australia', nullable: true, type: Boolean, example: false })
+  Complete_professional_year_in_Australia?: boolean | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] NAATI points claimed', nullable: true, type: Boolean, example: false })
+  Nauthi_Points?: boolean | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Credentialled community language claimed', nullable: true, type: Boolean, example: false })
+  Credentialled_community_language?: boolean | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Suggested ANZSCO occupation text', nullable: true, type: String, example: 'Software Engineer' })
+  Suggested_ANZSCO?: string | null;
+
+  @ApiPropertyOptional({
+    description: '[Contacts only] Suggested ANZSCO multiselect list',
+    nullable: true,
+    oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }],
+    example: ['Software Engineer'],
+  })
+  Suggest_ANZSCO?: string[] | string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Arranged employment in Germany', nullable: true, type: String, example: 'No' })
+  Arrange_Employement_Germany?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Joint application for Germany', nullable: true, type: String, example: 'No' })
+  Joint_Application_for_Germany?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Provincial or territorial nomination flag', nullable: true, type: Boolean, example: false })
+  Provincial_or_territorial_nomination?: boolean | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Partner skills (Australia)', nullable: true, type: String, example: 'Only Language test' })
+  Partner_skills_Aus?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Spouse skill assessment required flag', nullable: true, type: String, example: 'Yes' })
+  Spouse_Skill_Assessment?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Normalized spouse email', nullable: true, type: String, example: 'spouse@example.com' })
+  Spouse_s_Email?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Normalized spouse E.164 phone', nullable: true, type: String, example: '+919876543210' })
+  Spouse_s_Phone?: string | null;
+
+  @ApiPropertyOptional({ description: '[Contacts only] Contact Spouse_Education1 picklist', nullable: true, type: String, example: 'Bachelor Degree' })
+  Spouse_Education1?: string | null;
+
+  @ApiPropertyOptional({
+    description: '[Contacts only] Connected visa applications and spouse skill assessments',
+    type: [EnquiryVisaApplicationDto],
+  })
+  visaApplications?: EnquiryVisaApplicationDto[];
+
+  // Lead-Only Fields
+  @ApiPropertyOptional({ description: '[Leads only] Lead status', nullable: true, type: String, example: 'Nurture' })
+  Lead_Status?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Dead lead reason', nullable: true, type: String, example: null })
+  Dead_Lead?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Reason for nurture', nullable: true, type: String, example: 'Deffered' })
+  Reason_For_Nurture?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Reason for not deferred', nullable: true, type: String, example: null })
+  Reason_For_Not_Defferred?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Reason for making future lead', nullable: true, type: String, example: null })
+  Reason_for_making_future_Lead?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Lead job designation', nullable: true, type: String, example: 'Software Engineer' })
+  Designation?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Lead company name', nullable: true, type: String, example: 'Acme Corp' })
+  Company?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Australian skilled employment experience in years', nullable: true, type: Number, example: 0 })
+  Australian_skilled_employment_experience?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] IELTS Listening score', nullable: true, type: Number, example: 8 })
+  IELTS_Listening_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] IELTS Reading score', nullable: true, type: Number, example: 7 })
+  IELTS_Reading_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] IELTS Writing score', nullable: true, type: Number, example: 7 })
+  IELTS_Writing_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] IELTS Speaking score', nullable: true, type: Number, example: 7 })
+  IELTS_Speaking_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] TOEFL Listening score', nullable: true, type: Number, example: null })
+  TOEFL_Listening_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] TOEFL Reading score', nullable: true, type: Number, example: null })
+  TOEFL_Reading_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] TOEFL Writing score', nullable: true, type: Number, example: null })
+  TOEFL_Writing_score?: number | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] TOEFL Speaking score', nullable: true, type: Number, example: null })
+  TOEFL_Speaking_score?: number | null;
+
+  @ApiPropertyOptional({
+    description: '[Leads only] Languages known multiselect list',
+    nullable: true,
+    oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }],
+    example: ['English', 'Hindi'],
+  })
+  Languages_known?: string[] | string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Target visa type', nullable: true, type: String, example: 'Express Entry / PNP' })
+  Visa_Type?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Arranged employment in Germany', nullable: true, type: String, example: 'No' })
+  Arrange_Employement_Germanys?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Joint application for Germany', nullable: true, type: String, example: 'No' })
+  Joint_Application_for_Germanys?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Partner skills selection', nullable: true, type: String, example: 'Only Language test' })
+  Partner_skills?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Spouse job profile', nullable: true, type: String, example: 'Software Engineer' })
+  spouse_Job_Profile?: string | null;
+
+  // Lead-Only Attribution Fields
+  @ApiPropertyOptional({ description: '[Leads only] Meta Ad ID', nullable: true, type: String, example: '6622647932867' })
+  Ad_ID?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Meta Lead Form ID', nullable: true, type: String, example: '439709292127324' })
+  Lead_Form_ID?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Meta Lead ID (CRM Lead_ID -> unified_entries.attribution.facebookLeadId)', nullable: true, type: String, example: '1398753327495923' })
+  Lead_ID?: string | null;
+
+  @ApiPropertyOptional({ description: '[Leads only] Facebook Ad name (CRM lookup/string -> unified_entries.attribution.adName)', nullable: true, type: String, example: 'Leslie Testimonial Ad' })
+  facebookadvertmanager__Facebook_Ad?: string | null;
+
+  constructor(data: EnquiryItemDto) {
+    Object.assign(this, data);
+    for (const key of Object.keys(this) as (keyof this)[]) {
+      if (this[key] === undefined) {
+        delete this[key];
+      }
+    }
   }
 }
 

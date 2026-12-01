@@ -1,16 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  MigratedAttachmentEntity,
-  MigratedCallEntity,
   MigratedContactEntity,
-  MigratedEventEntity,
   MigratedLeadEntity,
-  MigratedNoteEntity,
-  MigratedTaskEntity,
+  MigratedSpouseSkillAssessmentEntity,
   MigratedVisaApplicationEntity,
   UnifiedEntry,
 } from '../../../database/schema/index.js';
-import type { R2StorageService } from '../../attachments/r2-storage.service.js';
 import { EnquiryType } from '../dto/index.js';
 import type { EnquiriesRepository } from '../repositories/enquiries.repository.js';
 import { EnquiriesService } from './enquiries.service.js';
@@ -21,15 +16,8 @@ describe('EnquiriesService', () => {
     findEnquiries: ReturnType<typeof vi.fn>;
     batchResolveUsers: ReturnType<typeof vi.fn>;
     batchFindVisaApplications: ReturnType<typeof vi.fn>;
+    batchFindSpouseSkillAssessments: ReturnType<typeof vi.fn>;
     batchFindUnifiedEntries: ReturnType<typeof vi.fn>;
-    batchFindNotes: ReturnType<typeof vi.fn>;
-    batchFindCalls: ReturnType<typeof vi.fn>;
-    batchFindTasks: ReturnType<typeof vi.fn>;
-    batchFindMeetings: ReturnType<typeof vi.fn>;
-    batchFindAttachments: ReturnType<typeof vi.fn>;
-  };
-  let mockR2StorageService: {
-    generateDownloadUrlsBatch: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -37,21 +25,11 @@ describe('EnquiriesService', () => {
       findEnquiries: vi.fn(),
       batchResolveUsers: vi.fn(),
       batchFindVisaApplications: vi.fn(),
+      batchFindSpouseSkillAssessments: vi.fn(),
       batchFindUnifiedEntries: vi.fn(),
-      batchFindNotes: vi.fn(),
-      batchFindCalls: vi.fn(),
-      batchFindTasks: vi.fn(),
-      batchFindMeetings: vi.fn(),
-      batchFindAttachments: vi.fn(),
-    };
-    mockR2StorageService = {
-      generateDownloadUrlsBatch: vi.fn(),
     };
 
-    service = new EnquiriesService(
-      mockRepository as unknown as EnquiriesRepository,
-      mockR2StorageService as unknown as R2StorageService,
-    );
+    service = new EnquiriesService(mockRepository as unknown as EnquiriesRepository);
   });
 
   describe('getEnquiries', () => {
@@ -69,7 +47,7 @@ describe('EnquiriesService', () => {
       expect(mockRepository.batchFindUnifiedEntries).not.toHaveBeenCalled();
     });
 
-    it('should transform lead enquiries with complete cascade and related activities', async () => {
+    it('should transform lead enquiries with flattened attribution, lead fields, and education fallback', async () => {
       const createdDate = new Date('2024-03-01T10:00:00.000Z');
       const mockLead: MigratedLeadEntity = {
         zoho_id: 'lead_100',
@@ -83,6 +61,25 @@ describe('EnquiriesService', () => {
         intended_country: ['Canada'],
         Service_Required1: 'Australia PR',
         Lead_Source: 'Meta Ads',
+        education: '-None-',
+        spouse_education: 'Bachelor Degree',
+        Total_work_experience: 0,
+        Lead_Status: 'Nurture',
+        Reason_For_Nurture: 'Deffered',
+        Designation: 'Engineer',
+        Company: 'Acme Corp',
+        Languages_known: ['English', 'Hindi'],
+        Spouse_s_Name: 'XXX',
+        Spouse_s_Mobile_Number: 'xxxxxx',
+        Spouse_s_DOB: '1992-05-10',
+        GCLID: 'UniqueGCLID',
+        UTM_Lead_Source: '{{campign.id}}',
+        facebookadvertmanager__Facebook_Ad: { name: 'Leslie Testimonial Ad' },
+        Ad_ID: '6622647932867',
+        Lead_Form_ID: '439709292127324',
+        Lead_ID: '1398753327495923',
+        Cost_per_Click: 0,
+        Cost_per_Conversion: 0,
         Created_Time: createdDate,
         Modified_Time: new Date('2024-03-02T10:00:00.000Z'),
       };
@@ -92,77 +89,20 @@ describe('EnquiriesService', () => {
         fullName: 'Jane Doe',
         email: 'jane@example.com',
         phone: '+919876543210',
+        highestQualification: 'Masters Degree',
         consent: true,
         destinationCountry: 'Australia',
         interestedService: 'permanent_residency',
         attribution: {
           campaignName: 'AU PR Campaign',
+          adGroupName: 'Skilled Group',
           utmSource: 'meta_ads',
           utmMedium: 'cpc',
+          gclid: 'gclid_from_unified',
         },
         zohoMetadata: {
           addedTime: new Date('2024-03-01T10:05:00.000Z'),
         },
-      };
-
-      const mockNote: MigratedNoteEntity = {
-        zoho_id: 'note_1',
-        parent_entity_type: 'lead',
-        _zoho_lead_id: 'lead_100',
-        Note_Title: 'First call summary',
-        Note_Content: 'Client interested in 189 visa',
-        Created_Time: new Date('2024-03-01T11:00:00.000Z'),
-        Modified_Time: new Date('2024-03-01T11:00:00.000Z'),
-        _zoho_owner_id: 'user_owner_1',
-      };
-
-      const mockCall: MigratedCallEntity = {
-        zoho_id: 'call_1',
-        parent_entity_type: 'lead',
-        _zoho_lead_id: 'lead_100',
-        Subject: 'Initial screening',
-        Call_Duration: '05:30',
-        Call_Start_Time: new Date('2024-03-01T10:30:00.000Z'),
-        Created_Time: new Date('2024-03-01T10:30:00.000Z'),
-        Modified_Time: new Date('2024-03-01T10:35:00.000Z'),
-        _zoho_owner_id: 'user_owner_1',
-      };
-
-      const mockTask: MigratedTaskEntity = {
-        zoho_id: 'task_1',
-        parent_entity_type: 'lead',
-        _zoho_lead_id: 'lead_100',
-        Subject: 'Collect IELTS score',
-        Status: 'In Progress',
-        Priority: 'High',
-        Created_Time: new Date('2024-03-01T12:00:00.000Z'),
-        Modified_Time: new Date('2024-03-01T12:00:00.000Z'),
-        _zoho_owner_id: 'user_owner_1',
-      };
-
-      const mockEvent: MigratedEventEntity = {
-        zoho_id: 'event_1',
-        parent_entity_type: 'lead',
-        _zoho_lead_id: 'lead_100',
-        Event_Title: 'Eligibility counseling',
-        Meeting_Status: 'Attended',
-        Start_DateTime: new Date('2024-03-02T11:00:00.000Z'),
-        End_DateTime: new Date('2024-03-02T11:30:00.000Z'),
-        Created_Time: new Date('2024-03-01T14:00:00.000Z'),
-        Modified_Time: new Date('2024-03-02T12:00:00.000Z'),
-        _zoho_owner_id: 'user_owner_1',
-      };
-
-      const mockAttachment: MigratedAttachmentEntity = {
-        zoho_id: 'att_1',
-        parent_entity_type: 'lead',
-        _zoho_lead_id: 'lead_100',
-        File_Name: 'resume.pdf',
-        Size: 2048,
-        r2_key: 'attachments/lead_100/resume.pdf',
-        Created_Time: new Date('2024-03-01T10:10:00.000Z'),
-        Modified_Time: new Date('2024-03-01T10:10:00.000Z'),
-        _zoho_created_by_id: 'user_owner_1',
       };
 
       mockRepository.findEnquiries.mockResolvedValue({ records: [mockLead], total: 1 });
@@ -171,22 +111,13 @@ describe('EnquiriesService', () => {
       );
       mockRepository.batchFindVisaApplications.mockResolvedValue(new Map());
       mockRepository.batchFindUnifiedEntries.mockResolvedValue([mockUnifiedEntry]);
-      mockRepository.batchFindNotes.mockResolvedValue(new Map([['lead_100', [mockNote]]]));
-      mockRepository.batchFindCalls.mockResolvedValue(new Map([['lead_100', [mockCall]]]));
-      mockRepository.batchFindTasks.mockResolvedValue(new Map([['lead_100', [mockTask]]]));
-      mockRepository.batchFindMeetings.mockResolvedValue(new Map([['lead_100', [mockEvent]]]));
-      mockRepository.batchFindAttachments.mockResolvedValue(
-        new Map([['lead_100', [mockAttachment]]]),
-      );
-      mockR2StorageService.generateDownloadUrlsBatch.mockResolvedValue([
-        'https://signed.r2.cloud/resume.pdf',
-      ]);
 
       const result = await service.getEnquiries({ type: EnquiryType.LEADS, page: 1, limit: 10 });
 
       expect(result.data.length).toBe(1);
       const enquiry = result.data[0];
       expect(enquiry.externalId).toBe('lead_100');
+      expect(enquiry.externalType).toBe('Leads');
       expect(enquiry.client).toEqual({
         email: 'jane@example.com',
         phone: '+919876543210',
@@ -196,32 +127,38 @@ describe('EnquiriesService', () => {
       expect(enquiry.interestedService).toBe('permanent_residency');
       expect(enquiry.source).toBe('meta_ads');
       expect(enquiry.sourceDetails).toBe('Meta Ads');
-      expect(enquiry.attribution?.campaignName).toBe('AU PR Campaign');
-      expect(enquiry.notes.length).toBe(1);
-      expect(enquiry.notes[0].parentType).toBe('lead');
-      expect(enquiry.notes[0].parentZohoId).toBe('lead_100');
-      expect(enquiry.notes[0].title).toBe('First call summary');
-      expect(enquiry.notes[0].content).toBe('Client interested in 189 visa');
-      expect(enquiry.calls.length).toBe(1);
-      expect(enquiry.calls[0].parentType).toBe('lead');
-      expect(enquiry.calls[0].parentZohoId).toBe('lead_100');
-      expect(enquiry.tasks.length).toBe(1);
-      expect(enquiry.tasks[0].parentType).toBe('lead');
-      expect(enquiry.tasks[0].parentZohoId).toBe('lead_100');
-      expect(enquiry.meetings.length).toBe(1);
-      expect(enquiry.meetings[0].parentType).toBe('lead');
-      expect(enquiry.meetings[0].parentZohoId).toBe('lead_100');
-      expect(enquiry.meetings[0].allDay).toBe(false);
-      expect(enquiry.attachments.length).toBe(1);
-      expect(enquiry.attachments[0].parentType).toBe('lead');
-      expect(enquiry.attachments[0].parentZohoId).toBe('lead_100');
-      expect(enquiry.attachments[0].url).toBe('https://signed.r2.cloud/resume.pdf');
-      expect(enquiry.invoices).toEqual([]);
-      expect(enquiry.createdById).toBe('user_owner_1');
-      expect(enquiry.createdByEmail).toBe('asha@example.com');
+      expect(enquiry.Lead_Source).toBe('Meta Ads');
+      expect(enquiry.education).toBe('Masters Degree');
+      expect(enquiry.spouse_education).toBe('Bachelor Degree');
+      expect(enquiry.Total_work_experience).toBe(0);
+      expect(enquiry.Spouse_s_Name).toBeNull();
+      expect(enquiry.Spouse_s_Mobile_Number).toBeNull();
+      expect(enquiry.Spouse_s_DOB).toBe('1992-05-10T00:00:00.000Z');
+      expect(enquiry.Lead_Status).toBe('Nurture');
+      expect(enquiry.Designation).toBe('Engineer');
+      expect(enquiry.Languages_known).toEqual(['English', 'Hindi']);
+      expect(enquiry.GCLID).toBe('gclid_from_unified');
+      expect(enquiry.UTM_Lead_Source).toBe('meta_ads');
+      expect(enquiry.Campaign_Name).toBe('AU PR Campaign');
+      expect(enquiry.AdGroup_Name).toBe('Skilled Group');
+      expect(enquiry.facebookadvertmanager__Facebook_Ad).toBe('Leslie Testimonial Ad');
+      expect(enquiry.Ad_ID).toBe('6622647932867');
+      expect(enquiry.Cost_per_Click).toBe(0);
+      expect(enquiry).not.toHaveProperty('attribution');
+      expect(enquiry).not.toHaveProperty('stage');
+      expect(enquiry).not.toHaveProperty('status');
+      expect(enquiry).not.toHaveProperty('closure');
+      expect(enquiry).not.toHaveProperty('notes');
+      expect(enquiry).not.toHaveProperty('calls');
+      expect(enquiry).not.toHaveProperty('tasks');
+      expect(enquiry).not.toHaveProperty('meetings');
+      expect(enquiry).not.toHaveProperty('attachments');
+      expect(enquiry).not.toHaveProperty('invoices');
+      expect(enquiry).not.toHaveProperty('visaApplications');
+      expect(enquiry).not.toHaveProperty('Contact_Status');
     });
 
-    it('should transform contact enquiries with contact cascading priority', async () => {
+    it('should transform contact enquiries with contact fields, visaApplications, and spouseSkillAssessments', async () => {
       const mockContact: MigratedContactEntity = {
         zoho_id: 'contact_200',
         Email: 'alex@example.com',
@@ -231,6 +168,17 @@ describe('EnquiriesService', () => {
         Country_Qualified_for: 'Australia',
         Service_Finalized: 'Canada PR',
         Lead_Source: 'Google Ads',
+        Contact_Status: 'Registered',
+        Current_Designation: 'Software Engineer',
+        Current_Company_Name: 'Deloitte',
+        education: 'Masters Degree',
+        spouse_education: null,
+        Spouse_Education1: 'Bachelor Degree',
+        Spouse_s_Email: 'SPOUSE@example.com',
+        Spouse_s_Phone: '000000000',
+        Complete_professional_year_in_Australia: false,
+        Nauthi_Points: true,
+        Suggest_ANZSCO: ['Software Engineer'],
         Created_Time: new Date('2024-02-01T10:00:00.000Z'),
         Modified_Time: new Date('2024-02-01T10:00:00.000Z'),
         Owner: { id: 'user_owner_2', name: 'Bob M', email: 'bob@example.com' },
@@ -238,9 +186,19 @@ describe('EnquiriesService', () => {
 
       const mockVisaApp: MigratedVisaApplicationEntity = {
         _id: 'va_200',
+        zoho_id: 'va_zoho_200',
         _zoho_contact_id: 'contact_200',
         Qualified_Country: 'Germany',
-        Service_Required: 'Job Seeker Visa',
+        Selected_Visa_Type: 'Job Seeker Visa',
+      };
+
+      const mockSpouseAssessment: MigratedSpouseSkillAssessmentEntity = {
+        zoho_id: 'ssa_501',
+        _zoho_visa_application_id: 'va_zoho_200',
+        Name: 'Sample Spouse',
+        Email: 'Spouse@Example.com',
+        Secondary_Email: 'spouse@example.com',
+        Phone: '8088659101',
       };
 
       mockRepository.findEnquiries.mockResolvedValue({ records: [mockContact], total: 1 });
@@ -248,14 +206,12 @@ describe('EnquiriesService', () => {
         new Map([['user_owner_2', { email: 'bob@example.com', name: 'Bob M' }]]),
       );
       mockRepository.batchFindVisaApplications.mockResolvedValue(
-        new Map([['contact_200', mockVisaApp]]),
+        new Map([['contact_200', [mockVisaApp]]]),
+      );
+      mockRepository.batchFindSpouseSkillAssessments.mockResolvedValue(
+        new Map([['va_zoho_200', [mockSpouseAssessment]]]),
       );
       mockRepository.batchFindUnifiedEntries.mockResolvedValue([]);
-      mockRepository.batchFindNotes.mockResolvedValue(new Map());
-      mockRepository.batchFindCalls.mockResolvedValue(new Map());
-      mockRepository.batchFindTasks.mockResolvedValue(new Map());
-      mockRepository.batchFindMeetings.mockResolvedValue(new Map());
-      mockRepository.batchFindAttachments.mockResolvedValue(new Map());
 
       const result = await service.getEnquiries({
         type: EnquiryType.CONTACTS,
@@ -266,12 +222,36 @@ describe('EnquiriesService', () => {
       expect(result.data.length).toBe(1);
       const enquiry = result.data[0];
       expect(enquiry.externalId).toBe('contact_200');
-      // country_finalised takes top priority for contacts
+      expect(enquiry.externalType).toBe('Contacts');
       expect(enquiry.destinationCountry).toBe('Canada');
-      // Service_Finalized takes top priority for contacts
       expect(enquiry.interestedService).toBe('permanent_residency');
       expect(enquiry.source).toBe('google_ads');
-      expect(enquiry.invoices).toEqual([]);
+      expect(enquiry.Contact_Status).toBe('Registered');
+      expect(enquiry.Current_Designation).toBe('Software Engineer');
+      expect(enquiry.spouse_education).toBe('Bachelor Degree');
+      expect(enquiry.Spouse_Education1).toBe('Bachelor Degree');
+      expect(enquiry.Spouse_s_Email).toBe('spouse@example.com');
+      expect(enquiry.Spouse_s_Phone).toBeNull();
+      expect(enquiry.Complete_professional_year_in_Australia).toBe(false);
+      expect(enquiry.Nauthi_Points).toBe(true);
+      expect(enquiry.Suggest_ANZSCO).toEqual(['Software Engineer']);
+      expect(enquiry.visaApplications).toEqual([
+        {
+          zohoId: 'va_zoho_200',
+          spouseSkillAssessments: [
+            {
+              zohoId: 'ssa_501',
+              name: 'Sample Spouse',
+              relationship: 'Spouse',
+              email: 'spouse@example.com',
+              secondaryEmail: null,
+              phone: '+918088659101',
+            },
+          ],
+        },
+      ]);
+      expect(enquiry).not.toHaveProperty('Lead_Status');
+      expect(enquiry).not.toHaveProperty('Ad_ID');
     });
 
     it('should select unified entry that minimizes delta t to Created_Time', async () => {
@@ -290,7 +270,7 @@ describe('EnquiriesService', () => {
         phone: '+919888888888',
         consent: true,
         destinationCountry: 'United Kingdom',
-        zohoMetadata: { addedTime: new Date('2024-02-01T12:00:00.000Z') }, // 1 month prior
+        zohoMetadata: { addedTime: new Date('2024-02-01T12:00:00.000Z') },
       };
 
       const closeEntry: UnifiedEntry = {
@@ -300,30 +280,22 @@ describe('EnquiriesService', () => {
         phone: '+919888888888',
         consent: true,
         destinationCountry: 'Australia',
-        zohoMetadata: { addedTime: new Date('2024-03-01T12:02:00.000Z') }, // 2 minutes later
+        zohoMetadata: { addedTime: new Date('2024-03-01T12:02:00.000Z') },
       };
 
       mockRepository.findEnquiries.mockResolvedValue({ records: [mockLead], total: 1 });
       mockRepository.batchResolveUsers.mockResolvedValue(new Map());
       mockRepository.batchFindVisaApplications.mockResolvedValue(new Map());
       mockRepository.batchFindUnifiedEntries.mockResolvedValue([farEntry, closeEntry]);
-      mockRepository.batchFindNotes.mockResolvedValue(new Map());
-      mockRepository.batchFindCalls.mockResolvedValue(new Map());
-      mockRepository.batchFindTasks.mockResolvedValue(new Map());
-      mockRepository.batchFindMeetings.mockResolvedValue(new Map());
-      mockRepository.batchFindAttachments.mockResolvedValue(new Map());
 
       const result = await service.getEnquiries({ type: EnquiryType.LEADS, page: 1, limit: 10 });
-      const enquiry = result.data[0];
-
-      // Destination country falls back to unifiedEntry since lead has neither country_addressed nor intended_country
-      expect(enquiry.destinationCountry).toBe('Australia');
+      expect(result.data[0].destinationCountry).toBe('Australia');
     });
 
-    it('should return null when phone is missing or unparseable', async () => {
+    it('should return null when phone or email is missing or unparseable', async () => {
       const mockLead: MigratedLeadEntity = {
         zoho_id: 'lead_no_phone',
-        Email: 'nophone@example.com',
+        Email: null,
         Phone: null,
         Mobile: null,
         Created_Time: new Date('2024-01-01T00:00:00.000Z'),
@@ -333,38 +305,10 @@ describe('EnquiriesService', () => {
       mockRepository.batchResolveUsers.mockResolvedValue(new Map());
       mockRepository.batchFindVisaApplications.mockResolvedValue(new Map());
       mockRepository.batchFindUnifiedEntries.mockResolvedValue([]);
-      mockRepository.batchFindNotes.mockResolvedValue(new Map());
-      mockRepository.batchFindCalls.mockResolvedValue(new Map());
-      mockRepository.batchFindTasks.mockResolvedValue(new Map());
-      mockRepository.batchFindMeetings.mockResolvedValue(new Map());
-      mockRepository.batchFindAttachments.mockResolvedValue(new Map());
 
       const result = await service.getEnquiries({ type: EnquiryType.LEADS });
       expect(result.data[0].client.phone).toBeNull();
-    });
-
-    it('should return null when email is missing or unparseable', async () => {
-      const mockLead: MigratedLeadEntity = {
-        zoho_id: 'lead_no_email',
-        Email: null,
-        Phone: '9876543210',
-        Country_Code: 'IN',
-        Created_Time: new Date('2024-01-01T00:00:00.000Z'),
-      };
-
-      mockRepository.findEnquiries.mockResolvedValue({ records: [mockLead], total: 1 });
-      mockRepository.batchResolveUsers.mockResolvedValue(new Map());
-      mockRepository.batchFindVisaApplications.mockResolvedValue(new Map());
-      mockRepository.batchFindUnifiedEntries.mockResolvedValue([]);
-      mockRepository.batchFindNotes.mockResolvedValue(new Map());
-      mockRepository.batchFindCalls.mockResolvedValue(new Map());
-      mockRepository.batchFindTasks.mockResolvedValue(new Map());
-      mockRepository.batchFindMeetings.mockResolvedValue(new Map());
-      mockRepository.batchFindAttachments.mockResolvedValue(new Map());
-
-      const result = await service.getEnquiries({ type: EnquiryType.LEADS });
       expect(result.data[0].client.email).toBeNull();
-      expect(result.data[0].client.phone).toBe('+919876543210');
     });
   });
 });

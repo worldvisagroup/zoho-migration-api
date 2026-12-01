@@ -1,39 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  normalizeDob,
   normalizeEmail,
   normalizePhoneNumber,
   normalizeZohoTimestamp,
-  resolveParentEntity,
   sanitizeEmail,
 } from '../../../common/utils/index.js';
 import type {
-  MigratedAttachmentEntity,
-  MigratedCallEntity,
   MigratedContactEntity,
-  MigratedEventEntity,
   MigratedLeadEntity,
-  MigratedNoteEntity,
-  MigratedTaskEntity,
+  MigratedSpouseSkillAssessmentEntity,
   MigratedVisaApplicationEntity,
   UnifiedEntry,
 } from '../../../database/schema/index.js';
-import { R2StorageService } from '../../attachments/r2-storage.service.js';
-import { getMimeType } from '../../attachments/utils/mime-type.helper.js';
-import { AttachmentItemDto } from '../../attachments/dto/attachment-response.dto.js';
-import { CallItemDto, CallRecordingDto } from '../../calls/dto/call-response.dto.js';
-import { resolveCallStatus } from '../../calls/utils/call-status.util.js';
-import { MeetingItemDto, MeetingParticipantDto } from '../../meetings/dto/meeting-response.dto.js';
-import { normalizeMeetingStatus } from '../../meetings/utils/meeting-status.util.js';
-import { NoteItemDto } from '../../notes/dto/note-response.dto.js';
-import { TaskItemDto } from '../../tasks/dto/task-response.dto.js';
-import { normalizeTaskPriority } from '../../tasks/utils/task-priority.util.js';
-import { normalizeTaskStatus } from '../../tasks/utils/task-status.util.js';
-import { resolveTaskCompletedAt } from '../../tasks/utils/task-completed-at.util.js';
 import {
   EnquiriesResponseDto,
-  EnquiryAttributionDto,
   EnquiryClientDto,
   EnquiryItemDto,
+  EnquiryVisaApplicationDto,
+  SpouseSkillAssessmentDto,
   type QueryEnquiriesDto,
 } from '../dto/index.js';
 import { EnquiriesRepository } from '../repositories/enquiries.repository.js';
@@ -42,6 +27,18 @@ import {
   resolveContactDestinationCountry,
   resolveLeadDestinationCountry,
 } from '../utils/destination-country.util.js';
+import {
+  extractFacebookAdName,
+  resolveSpouseEmails,
+  sanitizeAndNormalizePhone,
+  sanitizeAttributionString,
+  sanitizeBoolean,
+  sanitizeCrmString,
+  sanitizeFbclid,
+  sanitizeGclid,
+  sanitizeMultiSelect,
+  sanitizeNumber,
+} from '../utils/enquiry-field-sanitizer.util.js';
 import { resolveInterestedServiceCascade } from '../utils/enquiry-service.util.js';
 import { normalizeEnquirySource } from '../utils/enquiry-source.util.js';
 
@@ -49,13 +46,10 @@ import { normalizeEnquirySource } from '../utils/enquiry-source.util.js';
 export class EnquiriesService {
   private readonly logger = new Logger(EnquiriesService.name);
 
-  constructor(
-    private readonly enquiriesRepository: EnquiriesRepository,
-    private readonly r2StorageService: R2StorageService,
-  ) {}
+  constructor(private readonly enquiriesRepository: EnquiriesRepository) {}
 
   /**
-   * Fetches, normalizes, and combines Leads or Contacts into standardized migration enquiries.
+   * Fetches, normalizes, and transforms Leads or Contacts into standardized migration enquiries.
    */
   async getEnquiries(query: QueryEnquiriesDto): Promise<EnquiriesResponseDto> {
     const page = query.page ?? 1;
@@ -102,33 +96,29 @@ export class EnquiriesService {
     }
 
     // 3. Parallel Batch Secondary Lookups
-    const [
-      userMap,
-      visaAppMap,
-      unifiedEntries,
-      notesMap,
-      callsMap,
-      tasksMap,
-      meetingsMap,
-      attachmentsMap,
-    ] = await Promise.all([
+    const [userMap, visaAppMap, unifiedEntries] = await Promise.all([
       this.enquiriesRepository.batchResolveUsers(Array.from(userIdsSet)),
       this.enquiriesRepository.batchFindVisaApplications(zohoIds, clientEmails, query.type),
       this.enquiriesRepository.batchFindUnifiedEntries(clientEmails, clientPhones),
-      this.enquiriesRepository.batchFindNotes(zohoIds, query.type),
-      this.enquiriesRepository.batchFindCalls(zohoIds, query.type),
-      this.enquiriesRepository.batchFindTasks(zohoIds, query.type),
-      this.enquiriesRepository.batchFindMeetings(zohoIds, query.type),
-      this.enquiriesRepository.batchFindAttachments(zohoIds, query.type),
     ]);
 
-    // 4. Batch generate presigned download URLs for all attachments in this page
-    const allAttachments: MigratedAttachmentEntity[] = [];
-    for (const attList of attachmentsMap.values()) {
-      allAttachments.push(...attList);
+    // 4. For Contacts, batch fetch Spouse Skill Assessments connected to linked Visa Applications
+    let spouseAssessmentsMap = new Map<string, MigratedSpouseSkillAssessmentEntity[]>();
+    if (query.type === 'contacts' && visaAppMap.size > 0) {
+      const visaAppZohoIds = new Set<string>();
+      for (const appList of visaAppMap.values()) {
+        for (const app of appList) {
+          if (app.zoho_id) {
+            visaAppZohoIds.add(app.zoho_id);
+          }
+        }
+      }
+      if (visaAppZohoIds.size > 0) {
+        spouseAssessmentsMap = await this.enquiriesRepository.batchFindSpouseSkillAssessments(
+          Array.from(visaAppZohoIds),
+        );
+      }
     }
-
-    const presignedUrlMap = await this.resolveAttachmentUrlsBatch(allAttachments);
 
     // 5. Transform records into standardized EnquiryItemDto list
     const data = records.map(record =>
@@ -137,55 +127,12 @@ export class EnquiriesService {
         query.type,
         userMap,
         visaAppMap,
+        spouseAssessmentsMap,
         unifiedEntries,
-        notesMap,
-        callsMap,
-        tasksMap,
-        meetingsMap,
-        attachmentsMap,
-        presignedUrlMap,
       ),
     );
 
     return new EnquiriesResponseDto(data, total, page, limit);
-  }
-
-  /**
-   * Concurrently generates presigned download URLs for attachments.
-   */
-  private async resolveAttachmentUrlsBatch(
-    attachments: MigratedAttachmentEntity[],
-  ): Promise<Map<string, string>> {
-    const itemsToPresign = attachments
-      .filter(a => a.r2_key)
-      .map(a => ({
-        id: a.zoho_id,
-        r2Key: a.r2_key!,
-        fallbackUrl: a.r2_download_url || a.r2_preview_url || '',
-        fileName: a.File_Name,
-      }));
-
-    if (itemsToPresign.length === 0) {
-      return new Map();
-    }
-
-    const presignedUrls = await this.r2StorageService.generateDownloadUrlsBatch(
-      itemsToPresign.map(item => ({
-        r2Key: item.r2Key,
-        fallbackUrl: item.fallbackUrl,
-        fileName: item.fileName,
-      })),
-    );
-
-    const map = new Map<string, string>();
-    itemsToPresign.forEach((item, index) => {
-      const url = presignedUrls[index];
-      if (url) {
-        map.set(item.id, url);
-      }
-    });
-
-    return map;
   }
 
   /**
@@ -237,66 +184,129 @@ export class EnquiriesService {
   }
 
   /**
-   * Merges primary CRM attribution fields with fallback values from unified_entries.
+   * Collects all Visa Applications linked to a record (by zoho_id or email), deduplicated by zoho_id.
    */
-  private buildAttribution(
+  private collectLinkedVisaApps(
+    zohoId: string | undefined,
+    email: string | null,
+    visaAppMap: Map<string, MigratedVisaApplicationEntity[]>,
+  ): MigratedVisaApplicationEntity[] {
+    const byId = zohoId ? (visaAppMap.get(zohoId) ?? []) : [];
+    const byEmail = email ? (visaAppMap.get(email) ?? []) : [];
+
+    if (byId.length === 0) {
+      return byEmail;
+    }
+    if (byEmail.length === 0) {
+      return byId;
+    }
+
+    const seen = new Set<string>();
+    const combined: MigratedVisaApplicationEntity[] = [];
+    for (const app of [...byId, ...byEmail]) {
+      const key = app.zoho_id || String(app._id ?? '');
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        combined.push(app);
+      }
+    }
+    return combined;
+  }
+
+  /**
+   * Builds flattened attribution fields, prioritizing CRM fields over unified_entries fallback.
+   */
+  private buildFlattenedAttribution(
     record: MigratedLeadEntity | MigratedContactEntity,
     unified: UnifiedEntry | null,
-  ): EnquiryAttributionDto {
+    type: 'leads' | 'contacts',
+  ) {
     const r = record as unknown as Record<string, unknown>;
     const uAttr = unified?.attribution;
 
-    const campaignName =
-      (r['Campaign_Name'] as string) ||
-      (r['Ad_Campaign_Name'] as string) ||
-      (r['UTM_Campaign_Name'] as string) ||
-      (r['Campaigns_Name'] as string) ||
-      uAttr?.campaignName ||
-      null;
+    const common = {
+      GCLID: sanitizeGclid(r['GCLID']) ?? sanitizeGclid(uAttr?.gclid),
+      FBCLID: sanitizeFbclid(r['FBCLID']) ?? sanitizeFbclid(uAttr?.fbc),
+      UTM_Lead_Source:
+        sanitizeAttributionString(r['UTM_Lead_Source']) ??
+        sanitizeAttributionString(uAttr?.utmSource),
+      UTM_Medium:
+        sanitizeAttributionString(r['UTM_Medium']) ?? sanitizeAttributionString(uAttr?.utmMedium),
+      UTM_Campaign_Name:
+        sanitizeAttributionString(r['UTM_Campaign_Name']) ??
+        sanitizeAttributionString(uAttr?.utmCampaign),
+      UTM_Term:
+        sanitizeAttributionString(r['UTM_Term']) ?? sanitizeAttributionString(uAttr?.utmTerm),
+      UTM_Content:
+        sanitizeAttributionString(r['UTM_Content']) ?? sanitizeAttributionString(uAttr?.utmContent),
+      Campaign_Name:
+        sanitizeAttributionString(r['Campaign_Name']) ??
+        sanitizeAttributionString(uAttr?.campaignName),
+      Campaigns_Name:
+        sanitizeAttributionString(r['Campaigns_Name']) ??
+        sanitizeAttributionString(uAttr?.campaignName),
+      Ad_Campaign_Name:
+        sanitizeAttributionString(r['Ad_Campaign_Name']) ??
+        sanitizeAttributionString(uAttr?.campaignName),
+      AdGroup_Name:
+        sanitizeAttributionString(r['AdGroup_Name']) ??
+        sanitizeAttributionString(uAttr?.adGroupName),
+      Ad_Set:
+        sanitizeAttributionString(r['Ad_Set']) ?? sanitizeAttributionString(uAttr?.adGroupName),
+      Ad: sanitizeAttributionString(r['Ad']) ?? sanitizeAttributionString(uAttr?.adName),
+      Keyword: sanitizeAttributionString(r['Keyword']),
+      Cost_per_Click: sanitizeNumber(r['Cost_per_Click']),
+      Cost_per_Conversion: sanitizeNumber(r['Cost_per_Conversion']),
+      leadchain0__Social_Lead_ID:
+        sanitizeAttributionString(r['leadchain0__Social_Lead_ID']) ??
+        sanitizeAttributionString(uAttr?.facebookLeadId),
+    };
 
-    const adGroupName =
-      (r['AdGroup_Name'] as string) || (r['Ad_Set'] as string) || uAttr?.adGroupName || null;
+    if (type === 'leads') {
+      return {
+        ...common,
+        Ad_ID: sanitizeAttributionString(r['Ad_ID']),
+        Lead_Form_ID: sanitizeAttributionString(r['Lead_Form_ID']),
+        Lead_ID:
+          sanitizeAttributionString(r['Lead_ID']) ??
+          sanitizeAttributionString(uAttr?.facebookLeadId),
+        facebookadvertmanager__Facebook_Ad:
+          extractFacebookAdName(r['facebookadvertmanager__Facebook_Ad']) ??
+          sanitizeAttributionString(uAttr?.adName),
+      };
+    }
 
-    const adName =
-      (typeof r['facebookadvertmanager__Facebook_Ad'] === 'string'
-        ? (r['facebookadvertmanager__Facebook_Ad'] as string)
-        : null) ||
-      (r['Ad_ID'] as string) ||
-      (r['ADID'] as string) ||
-      (r['Ad'] as string) ||
-      uAttr?.adName ||
-      null;
+    return common;
+  }
 
-    const gclid = (r['GCLID'] as string) || uAttr?.gclid || null;
-    const utmSource = (r['UTM_Lead_Source'] as string) || uAttr?.utmSource || null;
-    const utmMedium = (r['UTM_Medium'] as string) || uAttr?.utmMedium || null;
-    const utmCampaign = (r['UTM_Campaign_Name'] as string) || uAttr?.utmCampaign || null;
-    const utmTerm = (r['UTM_Term'] as string) || uAttr?.utmTerm || null;
-    const utmContent = (r['UTM_Content'] as string) || uAttr?.utmContent || null;
+  /**
+   * Maps Contact visa applications and their linked Spouse Skill Assessments.
+   */
+  private buildVisaApplications(
+    linkedVisaApps: MigratedVisaApplicationEntity[],
+    spouseAssessmentsMap: Map<string, MigratedSpouseSkillAssessmentEntity[]>,
+  ): EnquiryVisaApplicationDto[] {
+    return linkedVisaApps
+      .filter(va => Boolean(va.zoho_id))
+      .map(va => {
+        const rawAssessments = spouseAssessmentsMap.get(va.zoho_id) ?? [];
+        const spouseSkillAssessments = rawAssessments.map(s => {
+          const { email, secondaryEmail } = resolveSpouseEmails(s.Email, s.Secondary_Email);
+          return new SpouseSkillAssessmentDto({
+            zohoId: s.zoho_id,
+            name: sanitizeCrmString(s.Name),
+            relationship: 'Spouse',
+            email,
+            secondaryEmail,
+            phone: sanitizeAndNormalizePhone(s.Phone),
+          });
+        });
 
-    const facebookLeadId =
-      (r['Lead_ID'] as string) ||
-      (r['leadchain0__Social_Lead_ID'] as string) ||
-      uAttr?.facebookLeadId ||
-      null;
-
-    const fbc = (r['FBCLID'] as string) || uAttr?.fbc || null;
-    const fbp = uAttr?.fbp || null;
-
-    return new EnquiryAttributionDto({
-      campaignName: campaignName?.trim() || null,
-      adGroupName: adGroupName?.trim() || null,
-      adName: adName?.trim() || null,
-      gclid: gclid?.trim() || null,
-      utmSource: utmSource?.trim() || null,
-      utmMedium: utmMedium?.trim() || null,
-      utmCampaign: utmCampaign?.trim() || null,
-      utmTerm: utmTerm?.trim() || null,
-      utmContent: utmContent?.trim() || null,
-      facebookLeadId: facebookLeadId?.trim() || null,
-      fbc: fbc?.trim() || null,
-      fbp: fbp?.trim() || null,
-    });
+        return new EnquiryVisaApplicationDto({
+          zohoId: va.zoho_id,
+          spouseSkillAssessments,
+        });
+      });
   }
 
   /**
@@ -306,14 +316,9 @@ export class EnquiriesService {
     record: MigratedLeadEntity | MigratedContactEntity,
     type: 'leads' | 'contacts',
     userMap: Map<string, UserEmailName>,
-    visaAppMap: Map<string, MigratedVisaApplicationEntity>,
+    visaAppMap: Map<string, MigratedVisaApplicationEntity[]>,
+    spouseAssessmentsMap: Map<string, MigratedSpouseSkillAssessmentEntity[]>,
     unifiedEntries: UnifiedEntry[],
-    notesMap: Map<string, MigratedNoteEntity[]>,
-    callsMap: Map<string, MigratedCallEntity[]>,
-    tasksMap: Map<string, MigratedTaskEntity[]>,
-    meetingsMap: Map<string, MigratedEventEntity[]>,
-    attachmentsMap: Map<string, MigratedAttachmentEntity[]>,
-    presignedUrlMap: Map<string, string>,
   ): EnquiryItemDto {
     const email = normalizeEmail(record.Email, record.Secondary_Email);
     const phone = normalizePhoneNumber(record.Phone, record.Mobile, record.Country_Code);
@@ -342,11 +347,9 @@ export class EnquiriesService {
     const updatedAt = normalizeZohoTimestamp(record.Modified_Time, record.Created_Time);
     const modifiedAt = normalizeZohoTimestamp(record.Modified_Time, record.Created_Time);
 
-    // Matching Visa Application
-    const matchedVisaApp =
-      (record.zoho_id ? visaAppMap.get(record.zoho_id) : null) ||
-      (email ? visaAppMap.get(email) : null) ||
-      null;
+    // Matching Visa Applications (latest first)
+    const linkedVisaApps = this.collectLinkedVisaApps(record.zoho_id, email, visaAppMap);
+    const latestVisaApp = linkedVisaApps[0] ?? null;
 
     // Matching Unified Entry
     const bestUnified = this.selectBestUnifiedEntry(
@@ -362,13 +365,13 @@ export class EnquiriesService {
         ? resolveLeadDestinationCountry(
             (record as MigratedLeadEntity).country_addressed,
             (record as MigratedLeadEntity).intended_country,
-            matchedVisaApp?.Qualified_Country,
+            latestVisaApp?.Qualified_Country,
             bestUnified?.destinationCountry,
           )
         : resolveContactDestinationCountry(
             (record as MigratedContactEntity).country_finalised,
             (record as MigratedContactEntity).Country_Qualified_for,
-            matchedVisaApp?.Qualified_Country,
+            latestVisaApp?.Qualified_Country,
             bestUnified?.destinationCountry,
           );
 
@@ -377,250 +380,166 @@ export class EnquiriesService {
       type === 'leads'
         ? resolveInterestedServiceCascade(
             (record as MigratedLeadEntity).Service_Required1,
-            matchedVisaApp?.Application_Stage,
-            matchedVisaApp?.Selected_Visa_Type,
+            latestVisaApp?.Application_Stage,
+            latestVisaApp?.Selected_Visa_Type,
             bestUnified?.interestedService,
           )
         : resolveInterestedServiceCascade(
             (record as MigratedContactEntity).Service_Finalized,
             (record as MigratedContactEntity).Service_Required,
-            matchedVisaApp?.Application_Stage,
-            matchedVisaApp?.Selected_Visa_Type,
+            latestVisaApp?.Application_Stage,
+            latestVisaApp?.Selected_Visa_Type,
             bestUnified?.interestedService,
           );
 
     // Source & Source Details
-    const sourceDetails = record.Lead_Source?.trim() || null;
+    const sourceDetails = sanitizeCrmString(record.Lead_Source);
     const source = normalizeEnquirySource(record.Lead_Source);
 
-    // Attribution
-    const attribution = this.buildAttribution(record, bestUnified);
+    // Education & Spouse Education
+    const education =
+      sanitizeCrmString(rRec['education']) ??
+      sanitizeCrmString(bestUnified?.highestQualification) ??
+      null;
 
-    // Related Activity Lists
-    const rawNotes = (record.zoho_id ? notesMap.get(record.zoho_id) : null) || [];
-    const notes: NoteItemDto[] = rawNotes.map(n => {
-      const title = n.Note_Title?.trim() || null;
-      const content = n.Note_Content?.trim() || null;
-      const cId = n._zoho_created_by_id?.trim() || null;
-      const mId = n._zoho_modified_by_id?.trim() || null;
-      const { parentType, parentZohoId } = resolveParentEntity(n);
-      return new NoteItemDto({
-        externalId: n.zoho_id || '',
-        parentType,
-        parentZohoId,
-        title,
-        content,
-        createdByZohoId: cId,
-        createdByEmail: cId ? (userMap.get(cId)?.email ?? null) : null,
-        createdAt: normalizeZohoTimestamp(n.Created_Time),
-        modifiedByZohoId: mId,
-        modifiedByEmail: mId ? (userMap.get(mId)?.email ?? null) : null,
-        modifiedAt: normalizeZohoTimestamp(n.Modified_Time, n.Created_Time),
-      });
-    });
+    const spouse_education =
+      type === 'leads'
+        ? sanitizeCrmString(rRec['spouse_education'])
+        : (sanitizeCrmString(rRec['spouse_education']) ??
+          sanitizeCrmString(rRec['Spouse_Education1']));
 
-    const rawCalls = (record.zoho_id ? callsMap.get(record.zoho_id) : null) || [];
-    const calls: CallItemDto[] = rawCalls.map(c => {
-      const direction = c.Call_Type?.toLowerCase().includes('inbound') ? 'inbound' : 'outbound';
-      const durationSeconds =
-        c.Call_Duration_in_seconds != null && !isNaN(c.Call_Duration_in_seconds)
-          ? Math.max(0, Math.floor(c.Call_Duration_in_seconds))
-          : 0;
+    // Flattened Attribution
+    const attributionFields = this.buildFlattenedAttribution(record, bestUnified, type);
 
-      const callStatus = resolveCallStatus(
-        c.Call_Duration_in_seconds,
-        c.Outgoing_Call_Status,
-        c.Call_Start_Time,
-      );
+    // Common CRM Fields (Leads & Contacts)
+    const commonFields = {
+      Lead_Source: sourceDetails,
+      Total_work_experience: sanitizeNumber(rRec['Total_work_experience']),
+      work_experience: sanitizeNumber(rRec['work_experience']),
+      work_overseas_experience: sanitizeNumber(rRec['work_overseas_experience']),
+      Job_Occupation: sanitizeCrmString(rRec['Job_Occupation'], { rejectZero: true }),
+      Canadian_work_experience: sanitizeNumber(rRec['Canadian_work_experience']),
+      english_language_ability: sanitizeCrmString(rRec['english_language_ability']),
+      Language_Australia: sanitizeCrmString(rRec['Language_Australia']),
+      PTE_Listening: sanitizeCrmString(rRec['PTE_Listening']),
+      PTE_Reading: sanitizeCrmString(rRec['PTE_Reading']),
+      PTE_Writing: sanitizeCrmString(rRec['PTE_Writing']),
+      PTE_Speaking: sanitizeCrmString(rRec['PTE_Speaking']),
+      Study_in_regional_Australia1: sanitizeCrmString(rRec['Study_in_regional_Australia1']),
+      Australian_study_requirement: sanitizeBoolean(rRec['Australian_study_requirement']),
+      Relative_in_Canada: sanitizeBoolean(rRec['Relative_in_Canada']),
+      Germany_Language: sanitizeCrmString(rRec['Germany_Language']),
+      Skill_Assessing_Authority: sanitizeCrmString(rRec['Skill_Assessing_Authority']),
+      Arrange_Employement_in_Canada: sanitizeCrmString(rRec['Arrange_Employement_in_Canada']),
+      Spouse_s_Name: sanitizeCrmString(rRec['Spouse_s_Name'], { rejectZero: true }),
+      Spouse_s_Mobile_Number: sanitizeAndNormalizePhone(
+        rRec['Spouse_s_Mobile_Number'],
+        record.Country_Code,
+      ),
+      Spouse_s_DOB: normalizeDob(rRec['Spouse_s_DOB'] as Date | string | null | undefined),
+      spouse_work_experience: sanitizeNumber(rRec['spouse_work_experience']),
+      Canadian_work_experience_Spouse: sanitizeNumber(rRec['Canadian_work_experience_Spouse']),
+      spouse_english_language_ability: sanitizeCrmString(
+        rRec['spouse_english_language_ability'],
+      ),
+      IELTS_Listening_score_Spouse: sanitizeNumber(rRec['IELTS_Listening_score_Spouse']),
+      IELTS_Reading_score_Spouse: sanitizeNumber(rRec['IELTS_Reading_score_Spouse']),
+      IELTS_Writing_score_Spouse: sanitizeNumber(rRec['IELTS_Writing_score_Spouse']),
+      IELTS_Speaking_score_Spouse: sanitizeNumber(rRec['IELTS_Speaking_score_Spouse']),
+    };
 
-      const cId = c._zoho_created_by_id?.trim() || null;
-      const mId = c._zoho_modified_by_id?.trim() || null;
-      const oId = c._zoho_owner_id?.trim() || null;
-      const { parentType, parentZohoId } = resolveParentEntity(c);
-
-      const recording = new CallRecordingDto({
-        url: null,
-        mimeType: null,
-        sizeBytes: null,
-      });
-
-      return new CallItemDto({
-        externalId: c.zoho_id || '',
-        parentType,
-        parentZohoId,
-        direction,
-        status: callStatus,
-        customerPhone: phone,
-        agentEmail: oId ? (userMap.get(oId)?.email ?? null) : null,
-        startedAt: normalizeZohoTimestamp(c.Call_Start_Time),
-        durationSeconds,
-        notes: c.Description?.trim() || null,
-        followUpAt: c.When_To_Make_The_Call
-          ? normalizeZohoTimestamp(c.When_To_Make_The_Call)
-          : null,
-        recording,
-        createdByEmail: cId ? (userMap.get(cId)?.email ?? null) : null,
-        createdByZohoId: cId,
-        createdAt: normalizeZohoTimestamp(c.Created_Time),
-        modifiedByEmail: mId ? (userMap.get(mId)?.email ?? null) : null,
-        modifiedByZohoId: mId,
-        modifiedAt: normalizeZohoTimestamp(c.Modified_Time, c.Created_Time),
-      });
-    });
-
-    const rawTasks = (record.zoho_id ? tasksMap.get(record.zoho_id) : null) || [];
-    const tasks: TaskItemDto[] = rawTasks.map(t => {
-      const cId = t._zoho_created_by_id?.trim() || null;
-      const mId = t._zoho_modified_by_id?.trim() || null;
-      const oId = t._zoho_owner_id?.trim() || null;
-      const { parentType, parentZohoId } = resolveParentEntity(t);
-      return new TaskItemDto({
-        externalId: t.zoho_id || '',
-        parentType,
-        parentZohoId,
-        title: t.Subject?.trim() || '',
-        description: t.Description?.trim() || null,
-        status: normalizeTaskStatus(t.Status, t.is_closed),
-        priority: normalizeTaskPriority(t.Priority),
-        dueDate: t.Due_Date ? normalizeZohoTimestamp(t.Due_Date) : null,
-        assigneeId: oId,
-        assigneeEmail: oId ? (userMap.get(oId)?.email ?? null) : null,
-        createdByZohoId: cId,
-        createdByEmail: cId ? (userMap.get(cId)?.email ?? null) : null,
-        createdAt: normalizeZohoTimestamp(t.Created_Time),
-        modifiedByZohoId: mId,
-        modifiedByEmail: mId ? (userMap.get(mId)?.email ?? null) : null,
-        modifiedAt: normalizeZohoTimestamp(
-          t.Modified_Time ??
-            t.Last_Activity_Time ??
-            (t.is_closed ? t.Closed_Time : null) ??
-            t.Created_Time,
-          t.Created_Time,
-        ),
-        completedAt: resolveTaskCompletedAt(
-          normalizeTaskStatus(t.Status, t.is_closed) === 'done',
-          t.Closed_Time,
-          t.Modified_Time,
-          t.Created_Time,
-        ),
-      });
-    });
-
-    const rawMeetings = (record.zoho_id ? meetingsMap.get(record.zoho_id) : null) || [];
-    const meetings: MeetingItemDto[] = rawMeetings.map(m => {
-      const meetingStatus = normalizeMeetingStatus(m.Meeting_Status, m.is_closed);
-      const scheduledAt = normalizeZohoTimestamp(m.Start_DateTime);
-      const endedAt = normalizeZohoTimestamp(m.End_DateTime);
-      const startedAt = meetingStatus === 'ended' ? scheduledAt : null;
-      const createdAt = normalizeZohoTimestamp(m.Created_Time);
-      const oId = m._zoho_owner_id?.trim() || null;
-      const cId = m._zoho_created_by_id?.trim() || null;
-      const mId = m._zoho_modified_by_id?.trim() || null;
-      const { parentType, parentZohoId } = resolveParentEntity(m);
-
-      const hostEmail = oId ? (userMap.get(oId)?.email ?? null) : null;
-      const participants: MeetingParticipantDto[] = [];
-      if (hostEmail) {
-        participants.push(
-          new MeetingParticipantDto({
-            email: hostEmail,
-            name: userMap.get(oId!)?.name || 'Staff Host',
-            type: 'staff',
-          }),
-        );
-      }
-      if (email && email !== hostEmail) {
-        participants.push(
-          new MeetingParticipantDto({
-            email,
-            name: 'Client',
-            type: 'guest',
-          }),
-        );
-      }
-
-      return new MeetingItemDto({
-        externalId: m.zoho_id || '',
-        parentType,
-        parentZohoId,
-        title: m.Event_Title?.trim() || '',
-        description: m.Description?.trim() || null,
-        status: meetingStatus,
-        allDay: Boolean(m.All_day),
-        scheduledAt,
-        startedAt,
-        endedAt,
-        hostEmail,
-        hostId: oId,
-        participants,
-        recording: null,
-        createdAt,
-        createdById: cId,
-        createdByEmail: cId ? (userMap.get(cId)?.email ?? null) : null,
-        modifiedAt: normalizeZohoTimestamp(m.Modified_Time, m.Created_Time),
-        modifiedById: mId,
-      });
-    });
-
-    const rawAttachments = (record.zoho_id ? attachmentsMap.get(record.zoho_id) : null) || [];
-    const attachments: AttachmentItemDto[] = rawAttachments.map(a => {
-      const fileName = a.File_Name || '';
-      const resolvedUrl =
-        presignedUrlMap.get(a.zoho_id) || a.r2_download_url || a.r2_preview_url || '';
-      const cId = a._zoho_created_by_id?.trim() || a._zoho_owner_id?.trim() || null;
-      const mId = a._zoho_modified_by_id?.trim() || null;
-      const { parentType, parentZohoId } = resolveParentEntity(a);
-
-      let sizeBytes = 0;
-      if (typeof a.Size === 'number') {
-        sizeBytes = a.Size;
-      } else if (a.Size) {
-        const parsed = parseInt(String(a.Size), 10);
-        if (!isNaN(parsed) && parsed >= 0) {
-          sizeBytes = parsed;
-        }
-      }
-
-      const uploadedAt = normalizeZohoTimestamp(a.Created_Time);
-      return new AttachmentItemDto({
-        externalId: a.zoho_id || '',
-        parentType,
-        parentZohoId,
-        url: resolvedUrl,
-        fileName,
-        mimeType: getMimeType(fileName || a.r2_key),
-        sizeBytes,
-        uploadedByEmail: cId ? (userMap.get(cId)?.email ?? null) : null,
-        uploadedByZohoId: cId,
-        uploadedAt,
-        createdAt: uploadedAt,
-        modifiedAt: normalizeZohoTimestamp(a.Modified_Time, a.Created_Time),
-        modifiedByEmail: mId ? (userMap.get(mId)?.email ?? null) : null,
-        modifiedByZohoId: mId,
-      });
-    });
-
-    return new EnquiryItemDto({
+    const basePayload = {
       externalId: record.zoho_id,
+      externalType: (type === 'leads' ? 'Leads' : 'Contacts') as 'Leads' | 'Contacts',
       client,
       ownerEmail,
       interestedService,
       destinationCountry,
       source,
       sourceDetails,
-      attribution,
       createdAt,
       updatedAt,
       createdById,
       createdByEmail,
       modifiedAt,
       modifiedById,
-      notes,
-      calls,
-      tasks,
-      meetings,
-      attachments,
-      invoices: [],
+      education,
+      spouse_education,
+      ...commonFields,
+      ...attributionFields,
+    };
+
+    if (type === 'leads') {
+      const lead = record as MigratedLeadEntity;
+      return new EnquiryItemDto({
+        ...basePayload,
+        Lead_Status: sanitizeCrmString(lead.Lead_Status),
+        Dead_Lead: sanitizeCrmString(lead.Dead_Lead),
+        Reason_For_Nurture: sanitizeCrmString(lead.Reason_For_Nurture),
+        Reason_For_Not_Defferred: sanitizeCrmString(lead.Reason_For_Not_Defferred),
+        Reason_for_making_future_Lead: sanitizeCrmString(lead.Reason_for_making_future_Lead, {
+          rejectZero: true,
+        }),
+        Designation: sanitizeCrmString(lead.Designation),
+        Company: sanitizeCrmString(lead.Company),
+        Australian_skilled_employment_experience: sanitizeNumber(
+          lead.Australian_skilled_employment_experience,
+        ),
+        IELTS_Listening_score: sanitizeNumber(lead.IELTS_Listening_score),
+        IELTS_Reading_score: sanitizeNumber(lead.IELTS_Reading_score),
+        IELTS_Writing_score: sanitizeNumber(lead.IELTS_Writing_score),
+        IELTS_Speaking_score: sanitizeNumber(lead.IELTS_Speaking_score),
+        TOEFL_Listening_score: sanitizeNumber(lead.TOEFL_Listening_score),
+        TOEFL_Reading_score: sanitizeNumber(lead.TOEFL_Reading_score),
+        TOEFL_Writing_score: sanitizeNumber(lead.TOEFL_Writing_score),
+        TOEFL_Speaking_score: sanitizeNumber(lead.TOEFL_Speaking_score),
+        Languages_known: sanitizeMultiSelect(lead.Languages_known),
+        Visa_Type: sanitizeCrmString(lead.Visa_Type),
+        Arrange_Employement_Germanys: sanitizeCrmString(lead.Arrange_Employement_Germanys),
+        Joint_Application_for_Germanys: sanitizeCrmString(lead.Joint_Application_for_Germanys),
+        Partner_skills: sanitizeCrmString(lead.Partner_skills),
+        spouse_Job_Profile: sanitizeCrmString(lead.spouse_Job_Profile, { rejectZero: true }),
+      });
+    }
+
+    const contact = record as MigratedContactEntity;
+    return new EnquiryItemDto({
+      ...basePayload,
+      Contact_Status: sanitizeCrmString(contact.Contact_Status),
+      Current_Designation: sanitizeCrmString(contact.Current_Designation),
+      Current_Company_Name: sanitizeCrmString(contact.Current_Company_Name),
+      Australian_skilled_employment_experience1: sanitizeNumber(
+        contact.Australian_skilled_employment_experience1,
+      ),
+      Outside_Australia_skilled_employment_experience: sanitizeNumber(
+        contact.Outside_Australia_skilled_employment_experience,
+      ),
+      IELTS_Listening: sanitizeNumber(contact.IELTS_Listening),
+      IELTS_Reading: sanitizeNumber(contact.IELTS_Reading),
+      IELTS_Writing: sanitizeNumber(contact.IELTS_Writing),
+      IELTS_Speaking: sanitizeNumber(contact.IELTS_Speaking),
+      TOEFL_Listening1: sanitizeNumber(contact.TOEFL_Listening1),
+      TOEFL_Reading1: sanitizeNumber(contact.TOEFL_Reading1),
+      TOEFL_Writing1: sanitizeNumber(contact.TOEFL_Writing1),
+      TOEFL_Speaking1: sanitizeNumber(contact.TOEFL_Speaking1),
+      Complete_professional_year_in_Australia: sanitizeBoolean(
+        contact.Complete_professional_year_in_Australia,
+      ),
+      Nauthi_Points: sanitizeBoolean(contact.Nauthi_Points),
+      Credentialled_community_language: sanitizeBoolean(contact.Credentialled_community_language),
+      Suggested_ANZSCO: sanitizeCrmString(contact.Suggested_ANZSCO),
+      Suggest_ANZSCO: sanitizeMultiSelect(contact.Suggest_ANZSCO),
+      Arrange_Employement_Germany: sanitizeCrmString(contact.Arrange_Employement_Germany),
+      Joint_Application_for_Germany: sanitizeCrmString(contact.Joint_Application_for_Germany),
+      Provincial_or_territorial_nomination: sanitizeBoolean(
+        contact.Provincial_or_territorial_nomination,
+      ),
+      Partner_skills_Aus: sanitizeCrmString(contact.Partner_skills_Aus),
+      Spouse_Skill_Assessment: sanitizeCrmString(contact.Spouse_Skill_Assessment),
+      Spouse_s_Email: sanitizeEmail(contact.Spouse_s_Email) || null,
+      Spouse_s_Phone: sanitizeAndNormalizePhone(contact.Spouse_s_Phone, contact.Country_Code),
+      Spouse_Education1: sanitizeCrmString(contact.Spouse_Education1),
+      visaApplications: this.buildVisaApplications(linkedVisaApps, spouseAssessmentsMap),
     });
   }
 }

@@ -1,11 +1,7 @@
 import type {
-  MigratedAttachmentEntity,
-  MigratedCallEntity,
   MigratedContactEntity,
-  MigratedEventEntity,
   MigratedLeadEntity,
-  MigratedNoteEntity,
-  MigratedTaskEntity,
+  MigratedSpouseSkillAssessmentEntity,
   MigratedVisaApplicationEntity,
   UnifiedEntry,
 } from '../../../database/schema/index.js';
@@ -28,26 +24,9 @@ export interface IEnquiriesRepository {
     zohoIds: string[],
     emails: string[],
     type: 'leads' | 'contacts',
-  ): Promise<Map<string, MigratedVisaApplicationEntity>>;
+  ): Promise<Map<string, MigratedVisaApplicationEntity[]>>;
+  batchFindSpouseSkillAssessments(
+    visaAppZohoIds: string[],
+  ): Promise<Map<string, MigratedSpouseSkillAssessmentEntity[]>>;
   batchFindUnifiedEntries(emails: string[], phones: string[]): Promise<UnifiedEntry[]>;
-  batchFindNotes(
-    zohoIds: string[],
-    type: 'leads' | 'contacts',
-  ): Promise<Map<string, MigratedNoteEntity[]>>;
-  batchFindCalls(
-    zohoIds: string[],
-    type: 'leads' | 'contacts',
-  ): Promise<Map<string, MigratedCallEntity[]>>;
-  batchFindTasks(
-    zohoIds: string[],
-    type: 'leads' | 'contacts',
-  ): Promise<Map<string, MigratedTaskEntity[]>>;
-  batchFindMeetings(
-    zohoIds: string[],
-    type: 'leads' | 'contacts',
-  ): Promise<Map<string, MigratedEventEntity[]>>;
-  batchFindAttachments(
-    zohoIds: string[],
-    type: 'leads' | 'contacts',
-  ): Promise<Map<string, MigratedAttachmentEntity[]>>;
 }

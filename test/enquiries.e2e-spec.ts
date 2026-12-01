@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Test, type TestingModule } from '@nestjs/testing';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
-import request from 'supertest';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test, type TestingModule } from '@nestjs/testing';
+import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 
 describe('EnquiriesController (e2e)', () => {
@@ -21,6 +21,9 @@ describe('EnquiriesController (e2e)', () => {
       intended_country: ['Canada'],
       Service_Required1: 'Australia PR',
       Lead_Source: 'Meta Ads',
+      education: 'Masters Degree',
+      Lead_Status: 'Qualified',
+      facebookadvertmanager__Facebook_Ad: { name: 'Leslie Testimonial Ad' },
       Created_Time: new Date('2024-03-01T10:00:00.000Z'),
       Modified_Time: new Date('2024-03-02T10:00:00.000Z'),
       _zoho_owner_id: 'user_001',
@@ -58,6 +61,8 @@ describe('EnquiriesController (e2e)', () => {
       Country_Qualified_for: 'Australia',
       Service_Finalized: 'Canada PR',
       Lead_Source: 'Website Visit',
+      Contact_Status: 'Registered',
+      education: 'Bachelor Degree',
       Created_Time: new Date('2024-02-01T10:00:00.000Z'),
       Modified_Time: new Date('2024-02-02T10:00:00.000Z'),
       _zoho_owner_id: 'user_001',
@@ -98,6 +103,7 @@ describe('EnquiriesController (e2e)', () => {
       fullName: 'Bob Brown',
       email: 'bob.brown@example.com',
       phone: '+919876543211',
+      highestQualification: 'Three Year Diploma',
       consent: true,
       destinationCountry: 'United Kingdom',
       interestedService: 'work_permit',
@@ -111,74 +117,24 @@ describe('EnquiriesController (e2e)', () => {
     },
   ];
 
-  const mockNotesData = [
+  const mockVisaApplicationsData = [
     {
-      zoho_id: 'note_001',
-      parent_entity_type: 'lead',
-      _zoho_lead_id: 'lead_001',
-      Note_Title: 'Initial Review',
-      Note_Content: 'Client wants Australia 189 visa',
-      Created_Time: new Date('2024-03-01T11:00:00.000Z'),
-      Modified_Time: new Date('2024-03-01T11:00:00.000Z'),
-      _zoho_created_by_id: 'user_001',
+      zoho_id: 'va_001',
+      _zoho_contact_id: 'contact_001',
+      Email: 'john.smith@example.com',
+      Qualified_Country: 'Canada',
+      Created_Time: new Date('2024-02-05T10:00:00.000Z'),
     },
   ];
 
-  const mockCallsData = [
+  const mockSpouseAssessmentsData = [
     {
-      zoho_id: 'call_001',
-      parent_entity_type: 'lead',
-      _zoho_lead_id: 'lead_001',
-      Subject: 'Intro Call',
-      Call_Type: 'Outbound',
-      Call_Duration_in_seconds: 120,
-      Call_Start_Time: new Date('2024-03-01T10:30:00.000Z'),
-      Created_Time: new Date('2024-03-01T10:30:00.000Z'),
-      Modified_Time: new Date('2024-03-01T10:32:00.000Z'),
-      _zoho_owner_id: 'user_001',
-    },
-  ];
-
-  const mockTasksData = [
-    {
-      zoho_id: 'task_001',
-      parent_entity_type: 'lead',
-      _zoho_lead_id: 'lead_001',
-      Subject: 'Follow up on docs',
-      Status: 'In Progress',
-      Priority: 'High',
-      Created_Time: new Date('2024-03-01T12:00:00.000Z'),
-      Modified_Time: new Date('2024-03-01T12:00:00.000Z'),
-      _zoho_owner_id: 'user_001',
-    },
-  ];
-
-  const mockEventsData = [
-    {
-      zoho_id: 'event_001',
-      parent_entity_type: 'lead',
-      _zoho_lead_id: 'lead_001',
-      Event_Title: 'Consultation session',
-      Meeting_Status: 'Attended',
-      Start_DateTime: new Date('2024-03-02T10:00:00.000Z'),
-      End_DateTime: new Date('2024-03-02T10:30:00.000Z'),
-      Created_Time: new Date('2024-03-01T14:00:00.000Z'),
-      Modified_Time: new Date('2024-03-02T11:00:00.000Z'),
-      _zoho_owner_id: 'user_001',
-    },
-  ];
-
-  const mockAttachmentsData = [
-    {
-      zoho_id: 'att_001',
-      parent_entity_type: 'lead',
-      _zoho_lead_id: 'lead_001',
-      File_Name: 'resume.pdf',
-      Size: 1024,
-      r2_download_url: 'https://r2.example.com/resume.pdf',
-      Created_Time: new Date('2024-03-01T10:15:00.000Z'),
-      Modified_Time: new Date('2024-03-01T10:15:00.000Z'),
-      _zoho_created_by_id: 'user_001',
+      zoho_id: 'ssa_001',
+      _zoho_visa_application_id: 'va_001',
+      Name: 'Jane Smith',
+      Email: 'jane.smith@example.com',
+      Secondary_Email: 'jane.alt@example.com',
+      Phone: '9876543213',
     },
   ];
 
@@ -258,51 +214,25 @@ describe('EnquiriesController (e2e)', () => {
     }),
   };
 
-  const mockNoteModel = {
+  const mockVisaApplicationModel = {
     find: vi.fn().mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        lean: vi.fn().mockReturnValue({
-          exec: vi.fn().mockResolvedValue(mockNotesData),
+      select: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          lean: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue(mockVisaApplicationsData),
+          }),
         }),
       }),
     }),
   };
 
-  const mockCallModel = {
+  const mockSpouseAssessmentModel = {
     find: vi.fn().mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        lean: vi.fn().mockReturnValue({
-          exec: vi.fn().mockResolvedValue(mockCallsData),
-        }),
-      }),
-    }),
-  };
-
-  const mockTaskModel = {
-    find: vi.fn().mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        lean: vi.fn().mockReturnValue({
-          exec: vi.fn().mockResolvedValue(mockTasksData),
-        }),
-      }),
-    }),
-  };
-
-  const mockEventModel = {
-    find: vi.fn().mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        lean: vi.fn().mockReturnValue({
-          exec: vi.fn().mockResolvedValue(mockEventsData),
-        }),
-      }),
-    }),
-  };
-
-  const mockAttachmentModel = {
-    find: vi.fn().mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        lean: vi.fn().mockReturnValue({
-          exec: vi.fn().mockResolvedValue(mockAttachmentsData),
+      select: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          lean: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue(mockSpouseAssessmentsData),
+          }),
         }),
       }),
     }),
@@ -355,21 +285,21 @@ describe('EnquiriesController (e2e)', () => {
       .useValue(mockUserModel)
       .overrideProvider(getModelToken('UnifiedEntry'))
       .useValue(mockUnifiedEntryModel)
-      .overrideProvider(getModelToken('MigratedNote'))
-      .useValue(mockNoteModel)
-      .overrideProvider(getModelToken('MigratedCall'))
-      .useValue(mockCallModel)
-      .overrideProvider(getModelToken('MigratedTask'))
-      .useValue(mockTaskModel)
-      .overrideProvider(getModelToken('MigratedEvent'))
-      .useValue(mockEventModel)
-      .overrideProvider(getModelToken('MigratedAttachment'))
-      .useValue(mockAttachmentModel)
       .overrideProvider(getModelToken('MigratedVisaApplication'))
+      .useValue(mockVisaApplicationModel)
+      .overrideProvider(getModelToken('MigratedSpouseSkillAssessment'))
+      .useValue(mockSpouseAssessmentModel)
+      .overrideProvider(getModelToken('MigratedNote'))
+      .useValue(mockEmptyModel)
+      .overrideProvider(getModelToken('MigratedCall'))
+      .useValue(mockEmptyModel)
+      .overrideProvider(getModelToken('MigratedTask'))
+      .useValue(mockEmptyModel)
+      .overrideProvider(getModelToken('MigratedEvent'))
+      .useValue(mockEmptyModel)
+      .overrideProvider(getModelToken('MigratedAttachment'))
       .useValue(mockEmptyModel)
       .overrideProvider(getModelToken('MigratedDeal'))
-      .useValue(mockEmptyModel)
-      .overrideProvider(getModelToken('MigratedSpouseSkillAssessment'))
       .useValue(mockEmptyModel)
       .overrideProvider(getModelToken('MigratedMeetingRecording'))
       .useValue(mockEmptyModel)
@@ -409,7 +339,7 @@ describe('EnquiriesController (e2e)', () => {
         .expect(401);
     });
 
-    it('should return 200 with transformed leads, unified attribution, and activities', async () => {
+    it('should return 200 with transformed leads, flattened attribution, and no activity arrays', async () => {
       const response = await request(app.getHttpServer())
         .get('/api/v1/enquiries?type=leads')
         .set('x-api-key', apiKey)
@@ -423,6 +353,7 @@ describe('EnquiriesController (e2e)', () => {
 
       const [lead1, lead2] = response.body.data;
       expect(lead1.externalId).toBe('lead_001');
+      expect(lead1.externalType).toBe('Leads');
       expect(lead1.client).toEqual({
         email: 'jane.doe@example.com',
         phone: '+919876543210',
@@ -432,33 +363,29 @@ describe('EnquiriesController (e2e)', () => {
       expect(lead1.interestedService).toBe('permanent_residency');
       expect(lead1.source).toBe('meta_ads');
       expect(lead1.sourceDetails).toBe('Meta Ads');
-      expect(lead1.attribution.campaignName).toBe('AU PR Campaign');
-      expect(lead1.notes.length).toBe(1);
-      expect(lead1.notes[0].parentType).toBe('lead');
-      expect(lead1.notes[0].parentZohoId).toBe('lead_001');
-      expect(lead1.notes[0].title).toBe('Initial Review');
-      expect(lead1.notes[0].content).toBe('Client wants Australia 189 visa');
-      expect(lead1.calls.length).toBe(1);
-      expect(lead1.calls[0].parentType).toBe('lead');
-      expect(lead1.calls[0].parentZohoId).toBe('lead_001');
-      expect(lead1.tasks.length).toBe(1);
-      expect(lead1.tasks[0].parentType).toBe('lead');
-      expect(lead1.tasks[0].parentZohoId).toBe('lead_001');
-      expect(lead1.meetings.length).toBe(1);
-      expect(lead1.meetings[0].parentType).toBe('lead');
-      expect(lead1.meetings[0].parentZohoId).toBe('lead_001');
-      expect(lead1.attachments.length).toBe(1);
-      expect(lead1.attachments[0].parentType).toBe('lead');
-      expect(lead1.attachments[0].parentZohoId).toBe('lead_001');
-      expect(lead1.invoices).toEqual([]);
+      expect(lead1.education).toBe('Masters Degree');
+      expect(lead1.Lead_Status).toBe('Qualified');
+      expect(lead1.Campaign_Name).toBe('AU PR Campaign');
+      expect(lead1.facebookadvertmanager__Facebook_Ad).toBe('Leslie Testimonial Ad');
+      expect(lead1.attribution).toBeUndefined();
+      expect(lead1.stage).toBeUndefined();
+      expect(lead1.status).toBeUndefined();
+      expect(lead1.closure).toBeUndefined();
+      expect(lead1.notes).toBeUndefined();
+      expect(lead1.calls).toBeUndefined();
+      expect(lead1.tasks).toBeUndefined();
+      expect(lead1.meetings).toBeUndefined();
+      expect(lead1.attachments).toBeUndefined();
+      expect(lead1.invoices).toBeUndefined();
+      expect(lead1.visaApplications).toBeUndefined();
 
-      // Second lead falls back to unified entry for country and service
       expect(lead2.externalId).toBe('lead_002');
       expect(lead2.destinationCountry).toBe('United Kingdom');
       expect(lead2.interestedService).toBe('work_permit');
+      expect(lead2.education).toBe('Three Year Diploma');
     });
 
-    it('should return 200 with transformed contacts and contact priority cascading', async () => {
+    it('should return 200 with transformed contacts, visaApplications, and spouseSkillAssessments', async () => {
       const response = await request(app.getHttpServer())
         .get('/api/v1/enquiries?type=contacts')
         .set('x-api-key', apiKey)
@@ -467,6 +394,7 @@ describe('EnquiriesController (e2e)', () => {
       expect(response.body.data.length).toBe(1);
       const contact = response.body.data[0];
       expect(contact.externalId).toBe('contact_001');
+      expect(contact.externalType).toBe('Contacts');
       expect(contact.client).toEqual({
         email: 'john.smith@example.com',
         phone: '+919876543212',
@@ -474,7 +402,23 @@ describe('EnquiriesController (e2e)', () => {
       expect(contact.destinationCountry).toBe('Canada');
       expect(contact.interestedService).toBe('permanent_residency');
       expect(contact.source).toBe('website');
-      expect(contact.invoices).toEqual([]);
+      expect(contact.Contact_Status).toBe('Registered');
+      expect(contact.visaApplications).toEqual([
+        {
+          zohoId: 'va_001',
+          spouseSkillAssessments: [
+            {
+              zohoId: 'ssa_001',
+              name: 'Jane Smith',
+              relationship: 'Spouse',
+              email: 'jane.smith@example.com',
+              secondaryEmail: 'jane.alt@example.com',
+              phone: '+919876543213',
+            },
+          ],
+        },
+      ]);
+      expect(contact.Lead_Status).toBeUndefined();
     });
 
     it('should support pagination parameters', async () => {

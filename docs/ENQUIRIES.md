@@ -1,12 +1,12 @@
 # Enquiries API — Technical Extraction & Field Mapping Specification
 
 - **Endpoint:** `GET /api/v1/enquiries`
-- **Controller:** [`EnquiriesController`](file:///e:/World%20visa/zoho-api/src/modules/enquiries/controllers/enquiries.controller.ts)
-- **Service:** [`EnquiriesService`](file:///e:/World%20visa/zoho-api/src/modules/enquiries/services/enquiries.service.ts)
-- **Repository:** [`EnquiriesRepository`](file:///e:/World%20visa/zoho-api/src/modules/enquiries/repositories/enquiries.repository.ts)
+- **Controller:** [`EnquiriesController`](file:///e:/world-visa/zoho-migration-api/src/modules/enquiries/controllers/enquiries.controller.ts)
+- **Service:** [`EnquiriesService`](file:///e:/world-visa/zoho-migration-api/src/modules/enquiries/services/enquiries.service.ts)
+- **Repository:** [`EnquiriesRepository`](file:///e:/world-visa/zoho-migration-api/src/modules/enquiries/repositories/enquiries.repository.ts)
 - **Authentication:** `x-api-key: <API_KEY>` (Required header, 401 Unauthorized if missing/invalid)
 - **Primary Collections:** `migrated_leads` (when `type=leads`) or `migrated_contacts` (when `type=contacts`)
-- **Related Collections:** `migrated_users`, `migrated_visa_applications`, `unified_entries`, `migrated_notes`, `migrated_calls`, `migrated_tasks`, `migrated_events`, `migrated_attachments`
+- **Related Collections:** `migrated_users`, `migrated_visa_applications`, `migrated_spouse_skill_assessments`, `unified_entries`
 - **Status:** Complete & Production Ready
 
 ---
@@ -15,7 +15,7 @@
 
 ### Purpose
 
-The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It normalizes client contact data (emails and international phone numbers), standardizes the target interested service across 29 discrete snake_case enums, resolves the client's destination country using multi-tier cascading fallbacks, aggregates UTM campaign tracking and attribution parameters with secondary fallback to `unified_entries`, and aggregates all related child resources in parallel (Notes, Phone Calls, Assigned Tasks, Consultation Meetings, and File Attachments with presigned Cloudflare R2 download URLs).
+The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It normalizes client contact data (emails and E.164 phone numbers), standardizes `interestedService` across 29 snake_case enums, resolves `destinationCountry`, `education`, and `spouse_education` via multi-tier cascading fallbacks, flattens campaign tracking and attribution fields with secondary fallback to `unified_entries`, exposes type-specific CRM assessment/profile fields, and—for Contacts—attaches connected `visaApplications` with normalized `spouseSkillAssessments`.
 
 ### Supported Query Parameters
 
@@ -30,135 +30,115 @@ The Enquiries API extracts unified sales and immigration prospect records from e
 
 - **Collision Prevention Strategy:** `updatedSince` is strictly mutually exclusive with `from` and `to`. Specifying both returns `400 Bad Request`.
 - **Sorting Guarantee:** Ascending order: `{ Created_Time: 1, _id: 1 }` (oldest to newest) by default, or `{ Modified_Time: 1, _id: 1 }` when `updatedSince` is supplied.
-- **Pagination Envelope:** Returns `{ data, total, page, limit, hasMore }` where `hasMore = page * limit < total`.
-- **Response Wrapper:** Decorated with `@BypassTransform()` to return the direct migration payload directly.
+- **Pagination Envelope:** Returns `{ data, total, page, pageSize, hasMore }` where `hasMore = page * pageSize < total`.
+- **Response Wrapper:** Decorated with `@BypassTransform()` to return the migration response envelope directly.
 
 ---
 
 ## 2. Zoho Field Mapping
 
-Direct mapping from MongoDB `migrated_leads` / `migrated_contacts` and related collections to [`EnquiryItemDto`](file:///e:/World%20visa/zoho-api/src/modules/enquiries/dto/enquiry-response.dto.ts):
+Direct mapping from MongoDB `migrated_leads` / `migrated_contacts` and related collections to [`EnquiryItemDto`](file:///e:/world-visa/zoho-migration-api/src/modules/enquiries/dto/enquiry-response.dto.ts):
 
-| Target Field                 | Target Type                 | Zoho Source Field                                                          | Source Type      | Transformation Summary                                                                                                |
-| :--------------------------- | :-------------------------- | :------------------------------------------------------------------------- | :--------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| `externalId`                 | `string`                    | `zoho_id`                                                                  | String           | Direct 1:1 copy of Zoho Lead or Contact unique identifier.                                                            |
-| `client.email`               | `string \| null`            | `Email`, `Secondary_Email`                                                 | String           | Normalized lowercase email address. Null if missing/unparseable.                       |
-| `client.phone`               | `string \| null`            | `Phone`, `Mobile`, `Country_Code`                                          | String           | E.164 formatted international phone number. Null if missing/unparseable.               |
-| `ownerEmail`                 | `string \| null`            | `_zoho_owner_id` or `Owner.id` &rarr; `migrated_users.email`               | Lookup           | Resolved email address of assigned Zoho CRM staff owner, or `Owner.email`, or `null`.                                 |
-| `interestedService`          | `InterestedService \| null` | Multiple fields (see Section 3)                                            | String / Cascade | Normalized to one of 29 standard snake_case enums via prioritized cascade, or `null`.                                 |
-| `destinationCountry`         | `string \| null`            | Multiple fields (see Section 3)                                            | String / Cascade | Sanitized target country via prioritized cascade across CRM, Visa Apps, and unified entries, or `null`.               |
-| `stage`                      | `null`                      | _None_                                                                     | Constant         | Hardcoded `null`. Reserved for future lifecycle pipeline stages.                                                      |
-| `status`                     | `null`                      | _None_                                                                     | Constant         | Hardcoded `null`. Reserved for future status synchronization.                                                         |
-| `closure`                    | `null`                      | _None_                                                                     | Constant         | Hardcoded `null`. Reserved for future deal/lead closure reasons.                                                      |
-| `source`                     | `EnquirySource`             | `Lead_Source`                                                              | Picklist         | Normalized into one of 9 discrete enum channels (`google_ads`, `meta_ads`, `website`, etc.). Defaults to `'website'`. |
-| `sourceDetails`              | `string \| null`            | `Lead_Source`                                                              | String           | Original unmodified trimmed Zoho source string, or `null`.                                                            |
-| `attribution.campaignName`   | `string \| null`            | `Campaign_Name`, `Ad_Campaign_Name`, `UTM_Campaign_Name`, `Campaigns_Name` | String / Lookup  | Priority CRM campaign name; falls back to matched `unified_entries.attribution.campaignName`.                         |
-| `attribution.adGroupName`    | `string \| null`            | `AdGroup_Name`, `Ad_Set`                                                   | String / Lookup  | Priority CRM ad set/group; falls back to matched `unified_entries.attribution.adGroupName`.                           |
-| `attribution.adName`         | `string \| null`            | `facebookadvertmanager__Facebook_Ad`, `Ad_ID`, `ADID`, `Ad`                | String / Lookup  | Priority CRM creative name/ID; falls back to matched `unified_entries.attribution.adName`.                            |
-| `attribution.gclid`          | `string \| null`            | `GCLID`                                                                    | String / Lookup  | Google Click Identifier from CRM or matched `unified_entries`.                                                        |
-| `attribution.utmSource`      | `string \| null`            | `UTM_Lead_Source`                                                          | String / Lookup  | UTM source parameter from CRM or matched `unified_entries`.                                                           |
-| `attribution.utmMedium`      | `string \| null`            | `UTM_Medium`                                                               | String / Lookup  | UTM medium parameter from CRM or matched `unified_entries`.                                                           |
-| `attribution.utmCampaign`    | `string \| null`            | `UTM_Campaign_Name`                                                        | String / Lookup  | UTM campaign parameter from CRM or matched `unified_entries`.                                                         |
-| `attribution.utmTerm`        | `string \| null`            | `UTM_Term`                                                                 | String / Lookup  | UTM search keyword term from CRM or matched `unified_entries`.                                                        |
-| `attribution.utmContent`     | `string \| null`            | `UTM_Content`                                                              | String / Lookup  | UTM creative content variant from CRM or matched `unified_entries`.                                                   |
-| `attribution.facebookLeadId` | `string \| null`            | `Lead_ID`, `leadchain0__Social_Lead_ID`                                    | String / Lookup  | Facebook Instant Form Lead ID from CRM or matched `unified_entries`.                                                  |
-| `attribution.fbc`            | `string \| null`            | `FBCLID`                                                                   | String / Lookup  | Meta Click Identifier from CRM or matched `unified_entries`.                                                          |
-| `attribution.fbp`            | `string \| null`            | _Unified only_                                                             | Lookup           | Meta Browser Identifier resolved exclusively from matched `unified_entries`.                                          |
-| `createdAt`                  | `string` (ISO 8601)         | `Created_Time`                                                             | Datetime         | UTC ISO 8601 timestamp. Falls back to Unix Epoch if invalid/missing.                                                  |
-| `updatedAt`                  | `string` (ISO 8601)         | `Modified_Time`, `Created_Time`                                            | Datetime         | UTC ISO 8601 timestamp. Falls back to `Created_Time`, then Unix Epoch.                                                |
-| `createdById`                | `string \| null`            | `_zoho_created_by_id`, `Created_By.id`                                     | String           | Cleaned Zoho user ID of record creator, or `null`.                                                                    |
-| `createdByEmail`             | `string \| null`            | `_zoho_created_by_id` &rarr; `migrated_users.email`                        | Lookup           | Resolved creator email address via batch lookup, or `Created_By.email`, or `null`.                                    |
-| `modifiedAt`                 | `string` (ISO 8601)         | `Modified_Time`, `Created_Time`                                            | Datetime         | Identical to `updatedAt`. Normalized UTC ISO 8601 timestamp.                                                          |
-| `modifiedById`               | `string \| null`            | `_zoho_modified_by_id`, `Modified_By.id`                                   | String           | Cleaned Zoho user ID of last modifier, or `null`.                                                                     |
-| `notes`                      | `NoteItemDto[]`             | `migrated_notes`                                                           | Array / Lookup   | Array of related notes matching `_zoho_lead_id` or `_zoho_contact_id`.                                                |
-| `calls`                      | `CallItemDto[]`             | `migrated_calls`                                                           | Array / Lookup   | Array of related phone call logs matching `_zoho_lead_id` or `_zoho_contact_id`.                                      |
-| `tasks`                      | `TaskItemDto[]`             | `migrated_tasks`                                                           | Array / Lookup   | Array of related task assignments matching `_zoho_lead_id` or `_zoho_contact_id`.                                     |
-| `meetings`                   | `MeetingItemDto[]`          | `migrated_events`                                                          | Array / Lookup   | Array of related calendar meetings matching `_zoho_lead_id` or `_zoho_contact_id`.                                    |
-| `attachments`                | `AttachmentItemDto[]`       | `migrated_attachments`                                                     | Array / Lookup   | Array of related files with fresh presigned Cloudflare R2 download URLs.                                              |
-| `invoices`                   | `unknown[]`                 | _None_                                                                     | Constant         | Empty array `[]`. Placeholder for upcoming billing and accounting migration.                                          |
+### A. Core & Education Fields (Leads & Contacts)
+
+| Target Field         | Target Type                 | Zoho / DB Source Field                                        | Transformation Summary                                                                          |
+| :------------------- | :-------------------------- | :------------------------------------------------------------ | :---------------------------------------------------------------------------------------------- |
+| `externalId`         | `string`                    | `zoho_id`                                                     | Direct 1:1 copy of Zoho Lead or Contact unique identifier.                                      |
+| `externalType`       | `'Leads' \| 'Contacts'`     | `query.type`                                                  | `'Leads'` when `type=leads`, `'Contacts'` when `type=contacts`.                                 |
+| `client.email`       | `string \| null`            | `Email`, `Secondary_Email`                                    | Normalized lowercase email address. Null if missing/unparseable.                                |
+| `client.phone`       | `string \| null`            | `Phone`, `Mobile`, `Country_Code`                             | E.164 formatted international phone number. Null if missing/unparseable.                        |
+| `ownerEmail`         | `string \| null`            | `_zoho_owner_id` / `Owner.id` &rarr; `migrated_users.email`   | Resolved email of assigned Zoho CRM staff owner, or `Owner.email`, or `null`.                   |
+| `interestedService`  | `InterestedService \| null` | Multiple fields (see Section 3)                               | Normalized to one of 29 snake_case enums via prioritized cascade, or `null`.                    |
+| `destinationCountry` | `string \| null`            | Multiple fields (see Section 3)                               | Sanitized target country via cascade across CRM, Visa Apps, and `unified_entries`, or `null`.   |
+| `source`             | `EnquirySource`             | `Lead_Source`                                                 | Normalized into 9 discrete enum channels (`google_ads`, `meta_ads`, etc.). Defaults to `'website'`. |
+| `sourceDetails`      | `string \| null`            | `Lead_Source`                                                 | Sanitized trimmed Zoho `Lead_Source` string, or `null`.                                         |
+| `createdAt`          | `string` (ISO 8601)         | `Created_Time`                                                | UTC ISO 8601 timestamp. Falls back to Unix Epoch if invalid/missing.                            |
+| `updatedAt`          | `string` (ISO 8601)         | `Modified_Time`, `Created_Time`                               | UTC ISO 8601 timestamp. Falls back to `Created_Time`, then Unix Epoch.                          |
+| `createdById`        | `string \| null`            | `_zoho_created_by_id`, `Created_By.id`                        | Cleaned Zoho user ID of record creator, or `null`.                                              |
+| `createdByEmail`     | `string \| null`            | `_zoho_created_by_id` &rarr; `migrated_users.email`           | Resolved creator email address, or `Created_By.email`, or `null`.                               |
+| `modifiedAt`         | `string` (ISO 8601)         | `Modified_Time`, `Created_Time`                               | Identical to `updatedAt`. Normalized UTC ISO 8601 timestamp.                                    |
+| `modifiedById`       | `string \| null`            | `_zoho_modified_by_id`, `Modified_By.id`                      | Cleaned Zoho user ID of last modifier, or `null`.                                               |
+| `education`          | `string \| null`            | `record.education` &rarr; `unified_entries.highestQualification` | Sanitized education qualification from CRM, falling back to `unified_entries`, or `null`.     |
+| `spouse_education`   | `string \| null`            | Leads: `spouse_education`; Contacts: `spouse_education` &rarr; `Spouse_Education1` | Sanitized spouse education qualification, or `null`.                        |
+
+### B. Common CRM Fields (Leads & Contacts)
+
+All 28 fields are mapped with exact CRM field names and sanitized against Zoho placeholder tokens (`-None-`, `N/A`, `NA`, `-`, `.`, `xxx`):
+
+`Lead_Source`, `Total_work_experience`, `work_experience`, `work_overseas_experience`, `Job_Occupation`, `Canadian_work_experience`, `english_language_ability`, `Language_Australia`, `PTE_Listening`, `PTE_Reading`, `PTE_Writing`, `PTE_Speaking`, `Study_in_regional_Australia1`, `Australian_study_requirement`, `Relative_in_Canada`, `Germany_Language`, `Skill_Assessing_Authority`, `Arrange_Employement_in_Canada`, `Spouse_s_Name`, `Spouse_s_Mobile_Number` (E.164 normalized), `Spouse_s_DOB` (UTC ISO 8601 via `normalizeDob`), `spouse_work_experience`, `Canadian_work_experience_Spouse`, `spouse_english_language_ability`, `IELTS_Listening_score_Spouse`, `IELTS_Reading_score_Spouse`, `IELTS_Writing_score_Spouse`, `IELTS_Speaking_score_Spouse`.
+
+### C. Flattened Attribution Fields (CRM Primary &rarr; `unified_entries.attribution` Fallback)
+
+| Target Field                         | Scope            | CRM Source                          | `unified_entries.attribution` Fallback | Notes                                                                 |
+| :----------------------------------- | :--------------- | :---------------------------------- | :------------------------------------- | :-------------------------------------------------------------------- |
+| `GCLID`                              | Leads & Contacts | `GCLID`                             | `gclid`                                | Rejects `'UniqueGCLID'`, `'0'`, and placeholder strings.              |
+| `FBCLID`                             | Leads & Contacts | `FBCLID`                            | `fbc`                                  | Rejects `'fbclid'`, `'Error fetching IP'`, and IPv4 addresses.        |
+| `UTM_Lead_Source`                    | Leads & Contacts | `UTM_Lead_Source`                   | `utmSource`                            | Rejects unexpanded template tokens (e.g. `'{{campign.id}}'`).         |
+| `UTM_Medium`                         | Leads & Contacts | `UTM_Medium`                        | `utmMedium`                            | Sanitized attribution string.                                         |
+| `UTM_Campaign_Name`                  | Leads & Contacts | `UTM_Campaign_Name`                 | `utmCampaign`                          | Sanitized attribution string.                                         |
+| `UTM_Term`                           | Leads & Contacts | `UTM_Term`                          | `utmTerm`                              | Sanitized attribution string.                                         |
+| `UTM_Content`                        | Leads & Contacts | `UTM_Content`                       | `utmContent`                           | Sanitized attribution string.                                         |
+| `Campaign_Name`                      | Leads & Contacts | `Campaign_Name`                     | `campaignName`                         | Sanitized attribution string.                                         |
+| `Campaigns_Name`                     | Leads & Contacts | `Campaigns_Name`                    | `campaignName`                         | Sanitized attribution string.                                         |
+| `Ad_Campaign_Name`                   | Leads & Contacts | `Ad_Campaign_Name`                  | `campaignName`                         | Sanitized attribution string.                                         |
+| `AdGroup_Name`                       | Leads & Contacts | `AdGroup_Name`                      | `adGroupName`                          | Sanitized attribution string.                                         |
+| `Ad_Set`                             | Leads & Contacts | `Ad_Set`                            | `adGroupName`                          | Sanitized attribution string.                                         |
+| `Ad`                                 | Leads & Contacts | `Ad`                                | `adName`                               | Sanitized attribution string.                                         |
+| `Keyword`                            | Leads & Contacts | `Keyword`                           | _None_                                 | Sanitized attribution string.                                         |
+| `Cost_per_Click`                     | Leads & Contacts | `Cost_per_Click`                    | _None_                                 | Numeric value (preserves `0`).                                        |
+| `Cost_per_Conversion`                | Leads & Contacts | `Cost_per_Conversion`               | _None_                                 | Numeric value (preserves `0`).                                        |
+| `leadchain0__Social_Lead_ID`         | Leads & Contacts | `leadchain0__Social_Lead_ID`        | `facebookLeadId`                       | Sanitized attribution string.                                         |
+| `Ad_ID`                              | **Leads only**   | `Ad_ID`                             | _None_                                 | Sanitized attribution string.                                         |
+| `Lead_Form_ID`                       | **Leads only**   | `Lead_Form_ID`                      | _None_                                 | Sanitized attribution string.                                         |
+| `Lead_ID`                            | **Leads only**   | `Lead_ID`                           | `facebookLeadId`                       | Sanitized attribution string.                                         |
+| `facebookadvertmanager__Facebook_Ad` | **Leads only**   | `facebookadvertmanager__Facebook_Ad` | `adName`                              | Extracts `.name` (or `.id`) when stored as a Zoho lookup object.      |
+
+### D. Contact-Only Fields (`type=contacts`)
+
+26 CRM fields + connected `visaApplications`:
+- `Contact_Status`, `Current_Designation`, `Current_Company_Name`, `Australian_skilled_employment_experience1`, `Outside_Australia_skilled_employment_experience`, `IELTS_Listening`, `IELTS_Reading`, `IELTS_Writing`, `IELTS_Speaking`, `TOEFL_Listening1`, `TOEFL_Reading1`, `TOEFL_Writing1`, `TOEFL_Speaking1`, `Complete_professional_year_in_Australia`, `Nauthi_Points`, `Credentialled_community_language`, `Suggested_ANZSCO`, `Suggest_ANZSCO` (sanitized array/string), `Arrange_Employement_Germany`, `Joint_Application_for_Germany`, `Provincial_or_territorial_nomination`, `Partner_skills_Aus`, `Spouse_Skill_Assessment`, `Spouse_s_Email` (normalized via `sanitizeEmail`), `Spouse_s_Phone` (E.164 normalized), `Spouse_Education1`.
+- `visaApplications`: Array of `{ zohoId, spouseSkillAssessments[] }` for every linked Visa Application (`_zoho_contact_id` or `Email`), where each spouse skill assessment maps `{ zohoId, name, relationship: 'Spouse', email, secondaryEmail, phone }`.
+
+### E. Lead-Only Fields (`type=leads`)
+
+22 CRM fields (+ 4 Lead-only attribution fields above):
+- `Lead_Status`, `Dead_Lead`, `Reason_For_Nurture`, `Reason_For_Not_Defferred`, `Reason_for_making_future_Lead`, `Designation`, `Company`, `Australian_skilled_employment_experience`, `IELTS_Listening_score`, `IELTS_Reading_score`, `IELTS_Writing_score`, `IELTS_Speaking_score`, `TOEFL_Listening_score`, `TOEFL_Reading_score`, `TOEFL_Writing_score`, `TOEFL_Speaking_score`, `Languages_known` (sanitized array/string), `Visa_Type`, `Arrange_Employement_Germanys`, `Joint_Application_for_Germanys`, `Partner_skills`, `spouse_Job_Profile`.
 
 ---
 
 ## 3. Field Transformation Logic
 
 ### 1. Client Contact Normalization
-
-Client identity is extracted and normalized to standard formats or null:
-
-- **Email Sanitization:** Cleans `record.Email`, falling back to `record.Secondary_Email`. Strips trailing whitespace, converts to lowercase, and validates email syntax. If missing or invalid, returns `null`.
-- **Phone Sanitization:** Combines `Country_Code` with `Phone` or `Mobile`. Cleans non-numeric characters and formats into standard E.164. If missing, invalid, or unparseable, returns `null`.
+- **Email Sanitization (`normalizeEmail`):** Cleans `record.Email`, falling back to `record.Secondary_Email`. Strips whitespace, converts to lowercase, and requires `@`. Returns `null` if missing or invalid.
+- **Phone Sanitization (`normalizePhoneNumber`):** Combines `Country_Code` with `Phone` or `Mobile` and formats into E.164. Returns `null` if missing or unparseable.
 
 ### 2. Service Resolution Cascade (`resolveInterestedServiceCascade`)
-
-Interested immigration service is determined via a multi-tier fallback ladder that maps CRM strings to 29 standardized snake_case enums:
-
-- **For Leads (`type=leads`):**
-  1. `record.Service_Required1`
-  2. Related Visa Application `Application_Stage`
-  3. Related Visa Application `Selected_Visa_Type`
-  4. Matched `unified_entries.interestedService`
-- **For Contacts (`type=contacts`):**
-  1. `record.Service_Finalized`
-  2. `record.Service_Required`
-  3. Related Visa Application `Application_Stage`
-  4. Related Visa Application `Selected_Visa_Type`
-  5. Matched `unified_entries.interestedService`
-- **Matching Algorithm:**
-  - Evaluates direct matches against known snake_case enums.
-  - Normalizes case and maps human-readable strings (e.g. `"Permanent Residency"`, `"Australia PR"` &rarr; `'permanent_residency'`).
-  - Ignores null-like strings (`'null'`, `'undefined'`, `'others'`, `'-none-'`).
-  - Returns `null` if no candidate resolves to a valid service enum.
+- **For Leads (`type=leads`):** `Service_Required1` &rarr; latest Visa App `Application_Stage` &rarr; latest Visa App `Selected_Visa_Type` &rarr; `bestUnified.interestedService`.
+- **For Contacts (`type=contacts`):** `Service_Finalized` &rarr; `Service_Required` &rarr; latest Visa App `Application_Stage` &rarr; latest Visa App `Selected_Visa_Type` &rarr; `bestUnified.interestedService`.
+- Maps against 29 known snake_case enums and `RAW_SERVICE_MAPPING`, discarding `'null'`, `'undefined'`, `'others'`, and `'-none-'`.
 
 ### 3. Destination Country Cascading Resolution
+- **For Leads (`type=leads`):** `country_addressed` &rarr; `intended_country` (first element if array) &rarr; latest Visa App `Qualified_Country` &rarr; `bestUnified.destinationCountry`.
+- **For Contacts (`type=contacts`):** `country_finalised` &rarr; `Country_Qualified_for` &rarr; latest Visa App `Qualified_Country` &rarr; `bestUnified.destinationCountry`.
 
-Target migration destination country is resolved through an ordered hierarchy:
+### 4. Education & Spouse Education Cascade
+- **`education`:** `sanitizeCrmString(record.education)` &rarr; `sanitizeCrmString(bestUnified?.highestQualification)` &rarr; `null`.
+- **`spouse_education`:**
+  - **Leads:** `sanitizeCrmString(record.spouse_education)` &rarr; `null`.
+  - **Contacts:** `sanitizeCrmString(record.spouse_education)` &rarr; `sanitizeCrmString(record.Spouse_Education1)` &rarr; `null`.
 
-- **For Leads (`type=leads`):**
-  1. `record.country_addressed`
-  2. `record.intended_country` (takes first item if multiselect array, or direct string)
-  3. Matched Visa Application `Qualified_Country`
-  4. Matched `unified_entries.destinationCountry`
-- **For Contacts (`type=contacts`):**
-  1. `record.country_finalised`
-  2. `record.Country_Qualified_for`
-  3. Matched Visa Application `Qualified_Country`
-  4. Matched `unified_entries.destinationCountry`
-- **Sanitization:** Strips leading/trailing whitespace and explicitly rejects invalid string tokens (`'null'`, `'undefined'`, `'-None-'`).
+### 5. Flattened Attribution & Proximity Matching
+- **Proximity Matching (`selectBestUnifiedEntry`):** Matches `unified_entries` by normalized `email` or `phone` and selects the entry minimizing `|entryTime - recordCreatedTime|` (using `zohoMetadata.addedTime` or `createdAt`).
+- **Primary-First Merge (`buildFlattenedAttribution`):** Evaluates sanitized CRM attribution fields first; if `null` (including after discarding placeholders like `'UniqueGCLID'`, `'fbclid'`, `'{{campign.id}}'`, or IPv4 strings), falls back to the corresponding `bestUnified.attribution` property.
 
-### 4. Attribution & Campaign Tracking Merge (`buildAttribution`)
+### 6. Acquisition Channel Classification (`normalizeEnquirySource`)
+Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `website`, `blog`, `pr_assessment`, `referral`, `walk_in`, `ivr`, `whatsapp`), defaulting to `'website'`.
 
-Attribution reconciles advertising click IDs and UTM metadata across CRM fields and website tracking entries (`unified_entries`):
-
-- **Candidate Proximity Matching:** For records with multiple unified website interactions, the service matches candidates by email or phone and selects the entry whose submission timestamp (`addedTime` or `createdAt`) has the minimum absolute difference from the CRM record's `Created_Time`:
-  $$\Delta t = |\text{entryTime} - \text{recordCreatedTime}|$$
-- **Primary-First Merging:** Evaluates primary CRM fields first; if null or empty, falls back to the corresponding field in the selected `unified_entries.attribution` object.
-- **Attribution Fields Covered:** `campaignName`, `adGroupName`, `adName`, `gclid`, `utmSource`, `utmMedium`, `utmCampaign`, `utmTerm`, `utmContent`, `facebookLeadId`, `fbc`, `fbp`.
-
-### 5. Acquisition Channel Classification (`normalizeEnquirySource`)
-
-Maps raw Zoho `Lead_Source` picklist values into 9 standardized source enums:
-
-1. Exact lookup in `RAW_SOURCE_MAPPING` dictionary.
-2. Substring heuristic evaluations:
-   - Contains `'facebook'` or `'meta'` &rarr; `'meta_ads'`
-   - Contains `'google'` or `'adwords'` &rarr; `'google_ads'`
-   - Contains `'whatsapp'` or `'wati'` &rarr; `'whatsapp'`
-   - Contains `'ivr'` &rarr; `'ivr'`
-   - Contains `'assessment report'` or `'spot assesment'` &rarr; `'pr_assessment'`
-   - Contains `'referral'` or `'referal'` &rarr; `'referral'`
-   - Contains `'walk-in'` or `'walk -in'` &rarr; `'walk_in'`
-   - Contains `'blog'` &rarr; `'blog'`
-3. Default fallback: If null, empty, unrecognized, or general online form &rarr; `'website'`.
-
-### 6. Full Sub-Resource Aggregation & Presigned URL Generation
-
-For each page of 200 records, the service issues parallel batched indexed queries across all 6 child collections:
-
-- `migrated_notes`: Filtered by `_zoho_lead_id` or `_zoho_contact_id`, formatted with title and content.
-- `migrated_calls`: Direction (`inbound`/`outbound`), duration, status (`answered`, `overdue`, `scheduled`, `cancelled`), and voice recording links.
-- `migrated_tasks`: Status (`open`, `in_progress`, `completed`, `cancelled`), priority, and due dates.
-- `migrated_events`: Scheduled time, ended time, status (`scheduled`, `ended`, `cancelled`), and deduplicated participants.
-- `migrated_attachments`: Batch signs fresh presigned Cloudflare R2 download URLs on the fly for all attachments containing an `r2_key`.
+### 7. Visa Applications & Spouse Skill Assessments (`Contacts` Only)
+1. Queries all `migrated_visa_applications` matching `_zoho_contact_id` or `Email` (deduplicated by `zoho_id`, sorted newest first).
+2. Batch-queries `migrated_spouse_skill_assessments` by `_zoho_visa_application_id` for all linked visa applications on the page.
+3. **Spouse Email Deduplication (`resolveSpouseEmails`):** Normalizes `Email` and `Secondary_Email` via `sanitizeEmail()`. If both exist and match, outputs `email` only and sets `secondaryEmail: null`. If both exist and differ, outputs both. If only one exists, outputs that field and sets the other to `null`.
+4. **Spouse Phone Normalization (`sanitizeAndNormalizePhone`):** Rejects placeholder/all-zero strings before formatting to E.164 via `normalizePhoneNumber()`.
 
 ---
 
@@ -166,101 +146,46 @@ For each page of 200 records, the service issues parallel batched indexed querie
 
 ### Enquiry Extraction Types (`QueryEnquiriesDto.type`)
 
-| Enum Value   | Primary Target Collection | Description                                                       |
-| :----------- | :------------------------ | :---------------------------------------------------------------- |
-| `'leads'`    | `migrated_leads`          | Prospective visa leads prior to qualification/conversion.         |
-| `'contacts'` | `migrated_contacts`       | Qualified clients, consultation prospects, and active applicants. |
+| Enum Value   | `externalType` | Primary Target Collection | Description                                                       |
+| :----------- | :------------- | :------------------------ | :---------------------------------------------------------------- |
+| `'leads'`    | `'Leads'`      | `migrated_leads`          | Prospective visa leads prior to qualification/conversion.         |
+| `'contacts'` | `'Contacts'`   | `migrated_contacts`       | Qualified clients, consultation prospects, and active applicants. |
 
 ### Standardized Enquiry Sources (`EnquirySource`)
 
-| Enum Value        | Representative Zoho `Lead_Source` Values                                                      | Business Meaning                                                           |
-| :---------------- | :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
-| `'google_ads'`    | `Google Ads`, `Google AdWords`, `Digital Campaigns`, `Advertisement`                          | Paid Google Search & Display advertising.                                  |
-| `'meta_ads'`      | `Facebook Ads`, `Instagram`, `Meta Ads`, `Job Seeker Visa - Facebook`                         | Paid Meta (Facebook & Instagram) ads.                                      |
-| `'website'`       | `Website`, `Website Visit`, `Online Chat`, `Zoho Bookings`, `Email`, `LinkedIn`, `Old Client` | Organic website traffic, web forms, direct inquiries, or unmapped default. |
-| `'blog'`          | `Blog`, `Blog-Form`                                                                           | Content marketing and educational visa blog articles.                      |
-| `'pr_assessment'` | `Australia Assessment Report`, `Canada Assessment Report`, `Spot Assesment`                   | Free or paid online eligibility point assessment tool submissions.         |
-| `'referral'`      | `Referral Client`, `Employee Referral`, `External Referral`, `Partner`                        | Word-of-mouth recommendations and external affiliate partners.             |
-| `'walk_in'`       | `Walk-in Client`, `Walk-in`, `Signage / Board`                                                | In-person office visits to Bangalore or Melbourne branches.                |
-| `'ivr'`           | `IVR - Google`, `IVR Facebook`, `IVR- Website`                                                | Inbound cloud telephony and interactive voice response calls.              |
-| `'whatsapp'`      | `WhatsApp - World Visa`, `Wati`                                                               | Direct messaging leads via WhatsApp Business API / Wati.                   |
+`google_ads`, `meta_ads`, `website`, `blog`, `pr_assessment`, `referral`, `walk_in`, `ivr`, `whatsapp`.
 
 ### Standardized Interested Services (`InterestedService` — 29 Enums)
 
-| Enum Value                       | Raw Source Terms / Synonyms                                        | Category                 |
-| :------------------------------- | :----------------------------------------------------------------- | :----------------------- |
-| `'permanent_residency'`          | `Permanent Residency`, `Canada PR`, `Australia PR`, `Immigrate`    | Permanent Residency      |
-| `'work_permit'`                  | `Work Permit`, `Work`                                              | Employment Migration     |
-| `'visit_visa'`                   | `Visit Visa`, `Visitor Visa`, `Travel`                             | Short Stay & Visitor     |
-| `'job_seeker_visa'`              | `Job Seeker Visa`, `Job Seeker`                                    | Employment Migration     |
-| `'germany_opportunity_card'`     | `Germany Opportunity Card`                                         | Employment Migration     |
-| `'national_innovation_visa'`     | `National Innovation Visa (NIV)`, `Australia GTI`                  | Talent & Innovation      |
-| `'business_visitor_visa'`        | `Business Visitor Visa`, `Business Visa`                           | Business Migration       |
-| `'australia_partner_visa'`       | `Australia Partner Visa`, `Partner Visa`                           | Family & Spouse          |
-| `'dependent_spouse'`             | `Dependent Spouse`, `Spouse Visa`                                  | Family & Spouse          |
-| `'student_visa'`                 | `Student Visa`, `Student / Exchange Visa`, `Study`, `Study Abroad` | Education Migration      |
-| `'australian_student_visa'`      | `Australian Student Visa`                                          | Education Migration      |
-| `'australia_parent_visa'`        | `Australia Parent Visa`, `Parent Visa`                             | Family & Parent          |
-| `'parent_visa_australia_sc804'`  | `Parent Visa (Aged 804)`, `Parent Visa Australia SC804`            | Family & Parent          |
-| `'parent_visa_rrv'`              | `Parent Visa RRV`, `Parent Visa (RRV)`                             | Family & Parent          |
-| `'australia_child_visa'`         | `Australia Child Visa`, `Child Visa`                               | Family & Child           |
-| `'australia_rrv'`                | `Australia RRV`, `Resident Return Visa`, `Residential Return Visa` | Resident Return          |
-| `'australia_work_holiday_visa'`  | `Australia Work Holiday Visa`, `Australia Work in Holiday Visa`    | Working Holiday          |
-| `'australia_pr_stage_2'`         | `Australia PR Stage 2`, `EOI & Visa Stage 2`                       | Permanent Residency      |
-| `'intra_office'`                 | `Intra-office Transfer`, `Intra Office`                            | Employment Migration     |
-| `'partner_of_student_work_visa'` | `Partner of Student Work Visa`                                     | Education & Spouse       |
-| `'sc_403_visa_application'`      | `SC 403 Visa Application`                                          | Temporary Activity       |
-| `'skill_assessment'`             | `Skill Assessment`, `Skill Assessment Stage`                       | Skills & Assessment      |
-| `'temporary_dependent_visa'`     | `Temporary Dependent Visa`                                         | Family & Dependent       |
-| `'uk_global_talent_visa'`        | `UK Global Talent Visa`                                            | Talent & Innovation      |
-| `'university_admission'`         | `University Admission`                                             | Education Admissions     |
-| `'college_admission'`            | `College Admission`                                                | Education Admissions     |
-| `'super_visa'`                   | `Super Visa`                                                       | Family & Parent (Canada) |
-| `'germany_family_reunion_visa'`  | `Germany Family Reunion Visa`                                      | Family & Reunion         |
-| `'investor_migration'`           | `Investor Migration`                                               | Investment & Business    |
+`permanent_residency`, `work_permit`, `visit_visa`, `job_seeker_visa`, `germany_opportunity_card`, `national_innovation_visa`, `business_visitor_visa`, `australia_partner_visa`, `dependent_spouse`, `student_visa`, `australian_student_visa`, `australia_parent_visa`, `parent_visa_australia_sc804`, `parent_visa_rrv`, `australia_child_visa`, `australia_rrv`, `australia_work_holiday_visa`, `australia_pr_stage_2`, `intra_office`, `partner_of_student_work_visa`, `sc_403_visa_application`, `skill_assessment`, `temporary_dependent_visa`, `uk_global_talent_visa`, `university_admission`, `college_admission`, `super_visa`, `germany_family_reunion_visa`, `investor_migration`.
 
 ---
 
-## 5. Fallback Strategy
+## 5. Fallback Strategy & Sanitization Rules
 
-| Target Field         | Condition                                    | Resolution Path                                    | Final Fallback Value         |
-| :------------------- | :------------------------------------------- | :------------------------------------------------- | :--------------------------- |
-| `externalId`         | Missing or null `zoho_id`                    | Direct string assignment                           | `""`                         |
-| `client.email`       | Missing, invalid syntax, or empty            | Null assignment                                    | `null`                       |
-| `client.phone`       | Missing, non-numeric, or dummy digits        | Null assignment                                    | `null`                       |
-| `ownerEmail`         | Owner ID missing or not in `migrated_users`  | Checks `Owner.email` object field                  | `null`                       |
-| `interestedService`  | All candidates missing, unmapped, or invalid | Cascade through CRM, Visa Apps, Unified            | `null`                       |
-| `destinationCountry` | All candidates missing, unmapped, or invalid | Cascade through CRM, Visa Apps, Unified            | `null`                       |
-| `stage`              | Any                                          | Hardcoded design constant                          | `null`                       |
-| `status`             | Any                                          | Hardcoded design constant                          | `null`                       |
-| `closure`            | Any                                          | Hardcoded design constant                          | `null`                       |
-| `source`             | Missing, null, unrecognized, or generic form | Default channel fallback                           | `'website'`                  |
-| `sourceDetails`      | Missing or empty `Lead_Source`               | Trimmed nullable string                            | `null`                       |
-| `attribution.*`      | Missing from both CRM and unified entries    | Nullable field assignment                          | `null`                       |
-| `createdAt`          | Missing or unparseable `Created_Time`        | Unix Epoch UTC                                     | `"1970-01-01T00:00:00.000Z"` |
-| `updatedAt`          | Missing or unparseable `Modified_Time`       | Falls back to `Created_Time` &rarr; Epoch          | `createdAt` value or Epoch   |
-| `modifiedAt`         | Missing or unparseable `Modified_Time`       | Falls back to `Created_Time` &rarr; Epoch          | `createdAt` value or Epoch   |
-| `createdById`        | Missing `_zoho_created_by_id`                | Checks `Created_By.id` &rarr; null                 | `null`                       |
-| `createdByEmail`     | Creator ID not found in `migrated_users`     | Checks `Created_By.email` &rarr; null              | `null`                       |
-| `modifiedById`       | Missing `_zoho_modified_by_id`               | Checks `Modified_By.id` &rarr; null                | `null`                       |
-| `notes`              | No matching notes for record                 | Empty array                                        | `[]`                         |
-| `calls`              | No matching calls for record                 | Empty array                                        | `[]`                         |
-| `tasks`              | No matching tasks for record                 | Empty array                                        | `[]`                         |
-| `meetings`           | No matching events for record                | Empty array                                        | `[]`                         |
-| `attachments`        | No matching attachments for record           | Empty array                                        | `[]`                         |
-| `attachments[].url`  | Failed R2 presigning or missing `r2_key`     | Falls back to `r2_download_url` / `r2_preview_url` | `""`                         |
-| `invoices`           | Any                                          | Hardcoded pending array                            | `[]`                         |
+| Field / Group                                     | Condition                                              | Resolution / Fallback                                             |
+| :------------------------------------------------ | :----------------------------------------------------- | :---------------------------------------------------------------- |
+| `client.email` / `client.phone`                   | Missing, invalid, or unparseable                       | `null`                                                            |
+| `ownerEmail` / `createdByEmail`                   | User ID missing or not in `migrated_users`             | Falls back to embedded `Owner.email` / `Created_By.email` &rarr; `null` |
+| `interestedService` / `destinationCountry`        | Missing or invalid on CRM record                       | Cascade to latest Visa App &rarr; `unified_entries` &rarr; `null` |
+| `education`                                       | Missing or sentinel (`-None-`, `N/A`)                  | `unified_entries.highestQualification` &rarr; `null`              |
+| `spouse_education`                                | Missing or sentinel on Contacts                        | `spouse_education` &rarr; `Spouse_Education1` &rarr; `null`       |
+| `Spouse_s_Name` / `Job_Occupation` / `spouse_Job_Profile` | Placeholders (`XXX`, `NA`, `-`, `.`, `0`)      | `null`                                                            |
+| `Spouse_s_Mobile_Number` / `Spouse_s_Phone` / SSA `phone` | Placeholders (`xxxxxx`, `000000000`, `NA`, Zoho IDs) | `null`                                                            |
+| `Spouse_s_DOB`                                    | Missing or unparseable                                 | `normalizeDob()` &rarr; `null`                                    |
+| `GCLID` / `FBCLID` / `UTM_*` / `Campaign_*`       | `'UniqueGCLID'`, `'fbclid'`, `'{{...}}'`, IPv4, `0`    | Falls back to matched `unified_entries.attribution` &rarr; `null` |
+| Numeric / Boolean fields                          | `0` or `false` values                                  | Preserved via `typeof` / `?? null` checks; `null` if missing      |
+| Non-applicable type fields                        | Lead fields on Contacts; Contact fields on Leads       | Omitted from serialized JSON response                             |
 
 ---
 
 ## 6. Key Edge Cases
 
-1. **Lead vs. Contact Collection Bifurcation:** Because Zoho CRM maintains separate modules for unverified prospects (`Leads`) and converted clients (`Contacts`), the API enforces the mandatory `type` query parameter. This guarantees that callers receive records with consistent schema semantics while accessing the appropriate underlying collection (`migrated_leads` vs. `migrated_contacts`).
-2. **Attribution Proximity Matching:** When a lead or contact has interacted with the website multiple times, multiple records exist in `unified_entries` for the same email or phone number. Rather than picking an arbitrary record, the algorithm calculates the absolute time difference between each unified entry's submission timestamp and the CRM record's `Created_Time`, binding the attribution to the session closest to the CRM record creation.
-3. **Cross-Module Service & Country Fallbacks via Visa Applications:** In many legacy records, the primary lead or contact card lacked explicit service or destination values because consultants recorded them directly inside the operational Visa Application module. The enquiry transformer automatically joins matching `migrated_visa_applications` by `_zoho_contact_id` or client email, harvesting `Qualified_Country`, `Application_Stage`, and `Selected_Visa_Type` when CRM fields are blank.
-4. **Hardcoded Stage, Status, and Closure Fields:** Fields `stage`, `status`, and `closure` are deliberately hardcoded to `null`. This prevents premature coupling to transient Zoho CRM pipeline picklists and provides an unencumbered schema ready for target system state machine transitions.
-5. **Fresh Presigned Cloudflare R2 Download URLs:** Legacy CRM attachments are stored securely in Cloudflare R2 object storage. Rather than serving stale public URLs or exposing internal storage keys, the service generates fresh, time-limited presigned S3 download URLs in parallel for all attachments during query execution.
-6. **Zero-Record Optimization:** If the requested page offset yields no records from the primary collection, the service short-circuits immediately, bypassing all 7 secondary batch lookups and R2 URL presigning calls to minimize database load.
+1. **Strict Type Bifurcation (`externalType`):** Lead-only fields (`Lead_Status`, `Designation`, `Ad_ID`, `facebookadvertmanager__Facebook_Ad`, etc.) are omitted when `type=contacts`, while Contact-only fields (`Contact_Status`, `Current_Designation`, `Spouse_s_Email`, `visaApplications`, etc.) are omitted when `type=leads`.
+2. **`facebookadvertmanager__Facebook_Ad` Lookup Object Handling:** Stored in MongoDB as `{ name: string }` objects rather than plain strings; `extractFacebookAdName()` extracts `.name` (or `.id`) before falling back to `unified_entries.attribution.adName`.
+3. **Dirty CRM Placeholder Filtering:** Live CRM data contains placeholder tokens such as `XXX`, `xxxxxx`, `000000000`, `UniqueGCLID`, `fbclid`, `Error fetching IP`, IP addresses in `FBCLID`, and unexpanded `{{campign.id}}` template variables. Dedicated sanitizers strip these prior to fallback evaluation.
+4. **Spouse Skill Assessment Email Deduplication:** Normalizes both `Email` and `Secondary_Email`, collapsing duplicates into `email` with `secondaryEmail: null`, while preserving distinct emails.
+5. **Visa Application Deduplication:** Contacts matching a `MigratedVisaApplication` via both `_zoho_contact_id` and `Email` are deduplicated by `zoho_id`.
 
 ---
 
@@ -270,111 +195,160 @@ For each page of 200 records, the service issues parallel batched indexed querie
 
 ```typescript
 export type EnquiryType = 'leads' | 'contacts';
-
-export type EnquirySource =
-  | 'google_ads'
-  | 'meta_ads'
-  | 'website'
-  | 'blog'
-  | 'pr_assessment'
-  | 'referral'
-  | 'walk_in'
-  | 'ivr'
-  | 'whatsapp';
-
-export type InterestedService =
-  | 'work_permit'
-  | 'dependent_spouse'
-  | 'intra_office'
-  | 'visit_visa'
-  | 'investor_migration'
-  | 'university_admission'
-  | 'college_admission'
-  | 'student_visa'
-  | 'permanent_residency'
-  | 'job_seeker_visa'
-  | 'australia_parent_visa'
-  | 'australia_child_visa'
-  | 'parent_visa_rrv'
-  | 'germany_opportunity_card'
-  | 'parent_visa_australia_sc804'
-  | 'national_innovation_visa'
-  | 'australia_pr_stage_2'
-  | 'australia_partner_visa'
-  | 'australia_rrv'
-  | 'temporary_dependent_visa'
-  | 'sc_403_visa_application'
-  | 'australian_student_visa'
-  | 'partner_of_student_work_visa'
-  | 'super_visa'
-  | 'germany_family_reunion_visa'
-  | 'australia_work_holiday_visa'
-  | 'business_visitor_visa'
-  | 'uk_global_talent_visa'
-  | 'skill_assessment';
+export type EnquiryExternalType = 'Leads' | 'Contacts';
 
 export interface EnquiryClientDto {
-  email: string | null; // Normalized email or null
-  phone: string | null; // E.164 phone or null
+  email: string | null;
+  phone: string | null;
 }
 
-export interface EnquiryAttributionDto {
-  campaignName: string | null; // Marketing campaign name
-  adGroupName: string | null; // Ad set / ad group name
-  adName: string | null; // Creative / ad name
-  gclid: string | null; // Google Click Identifier
-  utmSource: string | null; // UTM Lead Source
-  utmMedium: string | null; // UTM Medium (e.g. cpc, paid_social)
-  utmCampaign: string | null; // UTM Campaign name
-  utmTerm: string | null; // UTM Search Term
-  utmContent: string | null; // UTM Content variant
-  facebookLeadId: string | null; // Meta Instant Form Lead ID
-  fbc: string | null; // Meta Click ID
-  fbp: string | null; // Meta Browser ID
+export interface SpouseSkillAssessmentDto {
+  zohoId: string;
+  name: string | null;
+  relationship: 'Spouse';
+  email: string | null;
+  secondaryEmail: string | null;
+  phone: string | null;
+}
+
+export interface EnquiryVisaApplicationDto {
+  zohoId: string;
+  spouseSkillAssessments: SpouseSkillAssessmentDto[];
 }
 
 export interface EnquiryItemDto {
-  externalId: string; // Original Zoho Lead/Contact ID (zoho_id)
-  client: EnquiryClientDto; // Normalized client contact info
-  ownerEmail: string | null; // Assigned CRM staff email
-  interestedService: InterestedService | null; // Normalized interested visa service
-  destinationCountry: string | null; // Target migration destination country
-  stage: null; // Hardcoded null
-  status: null; // Hardcoded null
-  closure: null; // Hardcoded null
-  source: EnquirySource; // Normalized acquisition channel
-  sourceDetails: string | null; // Original Zoho Lead_Source value
-  attribution: EnquiryAttributionDto; // Marketing campaign attribution
-  createdAt: string; // UTC ISO 8601 creation timestamp
-  updatedAt: string; // UTC ISO 8601 update timestamp
-  createdById: string | null; // Zoho ID of creator
-  createdByEmail: string | null; // Resolved email of creator
-  modifiedAt: string; // UTC ISO 8601 modification timestamp
-  modifiedById: string | null; // Zoho ID of modifier
-  notes: NoteItemDto[]; // Related notes list
-  calls: CallItemDto[]; // Related phone calls list
-  tasks: TaskItemDto[]; // Related tasks list
-  meetings: MeetingItemDto[]; // Related consultation meetings list
-  attachments: AttachmentItemDto[]; // Related files with presigned R2 URLs
-  invoices: unknown[]; // Empty placeholder array
-}
+  externalId: string;
+  externalType: EnquiryExternalType;
+  client: EnquiryClientDto;
+  ownerEmail: string | null;
+  interestedService: InterestedService | null;
+  destinationCountry: string | null;
+  source: EnquirySource;
+  sourceDetails: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdById: string | null;
+  createdByEmail: string | null;
+  modifiedAt: string;
+  modifiedById: string | null;
 
-export interface EnquiriesResponseDto {
-  data: EnquiryItemDto[]; // Array of paginated enquiries
-  total: number; // Total matching records in collection
-  page: number; // Current page number (1-indexed)
-  limit: number; // Records requested per page
-  hasMore: boolean; // true if page * limit < total
+  education: string | null;
+  spouse_education: string | null;
+
+  // Common CRM & Flattened Attribution Fields
+  Lead_Source: string | null;
+  Total_work_experience: number | null;
+  work_experience: number | null;
+  work_overseas_experience: number | null;
+  Job_Occupation: string | null;
+  Canadian_work_experience: number | null;
+  english_language_ability: string | null;
+  Language_Australia: string | null;
+  PTE_Listening: string | null;
+  PTE_Reading: string | null;
+  PTE_Writing: string | null;
+  PTE_Speaking: string | null;
+  Study_in_regional_Australia1: string | null;
+  Australian_study_requirement: boolean | null;
+  Relative_in_Canada: boolean | null;
+  Germany_Language: string | null;
+  Skill_Assessing_Authority: string | null;
+  Arrange_Employement_in_Canada: string | null;
+  Spouse_s_Name: string | null;
+  Spouse_s_Mobile_Number: string | null;
+  Spouse_s_DOB: string | null;
+  spouse_work_experience: number | null;
+  Canadian_work_experience_Spouse: number | null;
+  spouse_english_language_ability: string | null;
+  IELTS_Listening_score_Spouse: number | null;
+  IELTS_Reading_score_Spouse: number | null;
+  IELTS_Writing_score_Spouse: number | null;
+  IELTS_Speaking_score_Spouse: number | null;
+  GCLID: string | null;
+  FBCLID: string | null;
+  UTM_Lead_Source: string | null;
+  UTM_Medium: string | null;
+  UTM_Campaign_Name: string | null;
+  UTM_Term: string | null;
+  UTM_Content: string | null;
+  Campaign_Name: string | null;
+  Campaigns_Name: string | null;
+  Ad_Campaign_Name: string | null;
+  AdGroup_Name: string | null;
+  Ad_Set: string | null;
+  Ad: string | null;
+  Keyword: string | null;
+  Cost_per_Click: number | null;
+  Cost_per_Conversion: number | null;
+  leadchain0__Social_Lead_ID: string | null;
+
+  // Contact-only fields (present when externalType === 'Contacts')
+  Contact_Status?: string | null;
+  Current_Designation?: string | null;
+  Current_Company_Name?: string | null;
+  Australian_skilled_employment_experience1?: number | null;
+  Outside_Australia_skilled_employment_experience?: number | null;
+  IELTS_Listening?: number | null;
+  IELTS_Reading?: number | null;
+  IELTS_Writing?: number | null;
+  IELTS_Speaking?: number | null;
+  TOEFL_Listening1?: number | null;
+  TOEFL_Reading1?: number | null;
+  TOEFL_Writing1?: number | null;
+  TOEFL_Speaking1?: number | null;
+  Complete_professional_year_in_Australia?: boolean | null;
+  Nauthi_Points?: boolean | null;
+  Credentialled_community_language?: boolean | null;
+  Suggested_ANZSCO?: string | null;
+  Suggest_ANZSCO?: string[] | string | null;
+  Arrange_Employement_Germany?: string | null;
+  Joint_Application_for_Germany?: string | null;
+  Provincial_or_territorial_nomination?: boolean | null;
+  Partner_skills_Aus?: string | null;
+  Spouse_Skill_Assessment?: string | null;
+  Spouse_s_Email?: string | null;
+  Spouse_s_Phone?: string | null;
+  Spouse_Education1?: string | null;
+  visaApplications?: EnquiryVisaApplicationDto[];
+
+  // Lead-only fields (present when externalType === 'Leads')
+  Lead_Status?: string | null;
+  Dead_Lead?: string | null;
+  Reason_For_Nurture?: string | null;
+  Reason_For_Not_Defferred?: string | null;
+  Reason_for_making_future_Lead?: string | null;
+  Designation?: string | null;
+  Company?: string | null;
+  Australian_skilled_employment_experience?: number | null;
+  IELTS_Listening_score?: number | null;
+  IELTS_Reading_score?: number | null;
+  IELTS_Writing_score?: number | null;
+  IELTS_Speaking_score?: number | null;
+  TOEFL_Listening_score?: number | null;
+  TOEFL_Reading_score?: number | null;
+  TOEFL_Writing_score?: number | null;
+  TOEFL_Speaking_score?: number | null;
+  Languages_known?: string[] | string | null;
+  Visa_Type?: string | null;
+  Arrange_Employement_Germanys?: string | null;
+  Joint_Application_for_Germanys?: string | null;
+  Partner_skills?: string | null;
+  spouse_Job_Profile?: string | null;
+  Ad_ID?: string | null;
+  Lead_Form_ID?: string | null;
+  Lead_ID?: string | null;
+  facebookadvertmanager__Facebook_Ad?: string | null;
 }
 ```
 
-### JSON Response Example
+### Example JSON Response (`type=contacts`)
 
 ```json
 {
   "data": [
     {
       "externalId": "164193000000192070",
+      "externalType": "Contacts",
       "client": {
         "email": "priya.sharma@example.com",
         "phone": "+919876543210"
@@ -382,149 +356,105 @@ export interface EnquiriesResponseDto {
       "ownerEmail": "asha@worldvisa.in",
       "interestedService": "permanent_residency",
       "destinationCountry": "Australia",
-      "stage": null,
-      "status": null,
-      "closure": null,
       "source": "meta_ads",
       "sourceDetails": "Facebook Ads",
-      "attribution": {
-        "campaignName": "Australia PR Oct 2024",
-        "adGroupName": "Engineers & IT Professionals",
-        "adName": "Carousel Ad - Skilled Migration",
-        "gclid": null,
-        "utmSource": "facebook",
-        "utmMedium": "paid_social",
-        "utmCampaign": "au_pr_oct_2024",
-        "utmTerm": null,
-        "utmContent": "carousel_v1",
-        "facebookLeadId": "104928374619283",
-        "fbc": "fb.1.1710000000.IwAR2...",
-        "fbp": "fb.1.1709999999.987654321"
-      },
       "createdAt": "2024-03-01T09:00:00.000Z",
       "updatedAt": "2024-03-05T14:30:00.000Z",
       "createdById": "164193000000028001",
       "createdByEmail": "asha@worldvisa.in",
       "modifiedAt": "2024-03-05T14:30:00.000Z",
       "modifiedById": "164193000000028001",
-      "notes": [
+      "education": "Masters Degree",
+      "spouse_education": "Bachelor Degree",
+      "Lead_Source": "Facebook Ads",
+      "Total_work_experience": 8,
+      "work_experience": 8,
+      "work_overseas_experience": 3,
+      "Job_Occupation": "Software Engineer",
+      "Canadian_work_experience": 0,
+      "english_language_ability": "Expert",
+      "Language_Australia": "Superior",
+      "PTE_Listening": "79",
+      "PTE_Reading": "79",
+      "PTE_Writing": "79",
+      "PTE_Speaking": "79",
+      "Study_in_regional_Australia1": null,
+      "Australian_study_requirement": false,
+      "Relative_in_Canada": false,
+      "Germany_Language": null,
+      "Skill_Assessing_Authority": "Australian Computer Society (ACS)",
+      "Arrange_Employement_in_Canada": "No",
+      "Spouse_s_Name": "Rahul Sharma",
+      "Spouse_s_Mobile_Number": "+919876543211",
+      "Spouse_s_DOB": "1992-05-10T00:00:00.000Z",
+      "spouse_work_experience": 5,
+      "Canadian_work_experience_Spouse": 0,
+      "spouse_english_language_ability": "Proficient",
+      "IELTS_Listening_score_Spouse": 8,
+      "IELTS_Reading_score_Spouse": 7,
+      "IELTS_Writing_score_Spouse": 7,
+      "IELTS_Speaking_score_Spouse": 7,
+      "GCLID": null,
+      "FBCLID": "fb.1.1710000000.IwAR2...",
+      "UTM_Lead_Source": "facebook",
+      "UTM_Medium": "paid_social",
+      "UTM_Campaign_Name": "au_pr_oct_2024",
+      "UTM_Term": null,
+      "UTM_Content": "carousel_v1",
+      "Campaign_Name": "Australia PR Oct 2024",
+      "Campaigns_Name": "Australia PR Oct 2024",
+      "Ad_Campaign_Name": "Australia PR Oct 2024",
+      "AdGroup_Name": "Engineers & IT Professionals",
+      "Ad_Set": "Engineers & IT Professionals",
+      "Ad": "Carousel Ad - Skilled Migration",
+      "Keyword": null,
+      "Cost_per_Click": 0,
+      "Cost_per_Conversion": 0,
+      "leadchain0__Social_Lead_ID": "104928374619283",
+      "Contact_Status": "Registered",
+      "Current_Designation": "Senior Software Engineer",
+      "Current_Company_Name": "Accenture",
+      "Australian_skilled_employment_experience1": 0,
+      "Outside_Australia_skilled_employment_experience": 8,
+      "IELTS_Listening": 8,
+      "IELTS_Reading": 7,
+      "IELTS_Writing": 7,
+      "IELTS_Speaking": 7,
+      "TOEFL_Listening1": null,
+      "TOEFL_Reading1": null,
+      "TOEFL_Writing1": null,
+      "TOEFL_Speaking1": null,
+      "Complete_professional_year_in_Australia": false,
+      "Nauthi_Points": false,
+      "Credentialled_community_language": false,
+      "Suggested_ANZSCO": "Software Engineer",
+      "Suggest_ANZSCO": ["Software Engineer"],
+      "Arrange_Employement_Germany": "No",
+      "Joint_Application_for_Germany": "No",
+      "Provincial_or_territorial_nomination": false,
+      "Partner_skills_Aus": "Skill Assessable + Language Test",
+      "Spouse_Skill_Assessment": "Yes",
+      "Spouse_s_Email": "rahul.sharma@example.com",
+      "Spouse_s_Phone": "+919876543211",
+      "Spouse_Education1": "Bachelor Degree",
+      "visaApplications": [
         {
-          "externalId": "164193000000543210",
-          "parentType": "lead",
-          "parentZohoId": "164193000000192070",
-          "title": "Initial Consultation",
-          "content": "Candidate has 65 points for Australia Subclass 189. Recommended PTE coaching.",
-          "createdByZohoId": "164193000000028001",
-          "createdByEmail": "asha@worldvisa.in",
-          "createdAt": "2024-03-01T09:30:00.000Z",
-          "modifiedByZohoId": "164193000000028001",
-          "modifiedByEmail": "asha@worldvisa.in",
-          "modifiedAt": "2024-03-01T09:30:00.000Z"
-        }
-      ],
-      "calls": [
-        {
-          "externalId": "164193000000654321",
-          "parentType": "lead",
-          "parentZohoId": "164193000000192070",
-          "direction": "outbound",
-          "status": "answered",
-          "customerPhone": "+919876543210",
-          "agentEmail": "asha@worldvisa.in",
-          "startedAt": "2024-03-01T10:00:00.000Z",
-          "durationSeconds": 480,
-          "notes": "Discussed assessment process and documentation requirements.",
-          "followUpAt": "2024-03-06T10:00:00.000Z",
-          "recording": {
-            "url": null,
-            "mimeType": null,
-            "sizeBytes": null
-          },
-          "createdByEmail": "asha@worldvisa.in",
-          "createdByZohoId": "164193000000028001",
-          "createdAt": "2024-03-01T10:00:00.000Z",
-          "modifiedByEmail": "asha@worldvisa.in",
-          "modifiedByZohoId": "164193000000028001",
-          "modifiedAt": "2024-03-01T10:08:00.000Z"
-        }
-      ],
-      "tasks": [
-        {
-          "externalId": "164193000000765432",
-          "parentType": "lead",
-          "parentZohoId": "164193000000192070",
-          "title": "Collect Resume and Degree Certificates",
-          "description": "Collect verified degree transcripts and detailed resume for skills assessment.",
-          "status": "done",
-          "priority": "high",
-          "dueDate": "2024-03-05T00:00:00.000Z",
-          "assigneeId": "164193000000028001",
-          "assigneeEmail": "asha@worldvisa.in",
-          "createdByZohoId": "164193000000028001",
-          "createdByEmail": "asha@worldvisa.in",
-          "createdAt": "2024-03-01T09:15:00.000Z",
-          "modifiedByZohoId": "164193000000028001",
-          "modifiedByEmail": "asha@worldvisa.in",
-          "modifiedAt": "2024-03-04T16:00:00.000Z",
-          "completedAt": "2024-03-04T16:00:00.000Z"
-        }
-      ],
-      "meetings": [
-        {
-          "externalId": "164193000000876543",
-          "parentType": "lead",
-          "parentZohoId": "164193000000192070",
-          "title": "Australia PR Strategy Consultation",
-          "description": "Virtual meeting to finalize migration roadmap.",
-          "status": "ended",
-          "allDay": false,
-          "scheduledAt": "2024-03-02T11:00:00.000Z",
-          "startedAt": "2024-03-02T11:00:00.000Z",
-          "endedAt": "2024-03-02T11:45:00.000Z",
-          "hostEmail": "asha@worldvisa.in",
-          "hostId": "164193000000028001",
-          "participants": [
+          "zohoId": "1000000000000000101",
+          "spouseSkillAssessments": [
             {
-              "email": "asha@worldvisa.in",
-              "name": "Asha Sharma",
-              "type": "staff"
-            },
-            {
-              "email": "priya.sharma@example.com",
-              "name": "Client",
-              "type": "guest"
+              "zohoId": "1000000000000000501",
+              "name": "Rahul Sharma",
+              "relationship": "Spouse",
+              "email": "rahul.sharma@example.com",
+              "secondaryEmail": null,
+              "phone": "+919876543211"
             }
-          ],
-          "recording": null,
-          "createdById": "164193000000028001",
-          "createdByEmail": "asha@worldvisa.in",
-          "createdAt": "2024-03-02T10:00:00.000Z",
-          "modifiedAt": "2024-03-02T11:45:00.000Z",
-          "modifiedById": "164193000000028001"
+          ]
         }
-      ],
-      "attachments": [
-        {
-          "externalId": "164193000000987654",
-          "parentType": "lead",
-          "parentZohoId": "164193000000192070",
-          "url": "https://r2.worldvisa.com/attachments/164193000000987654_resume.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600...",
-          "fileName": "Priya_Sharma_CV.pdf",
-          "mimeType": "application/pdf",
-          "sizeBytes": 245890,
-          "uploadedByEmail": "asha@worldvisa.in",
-          "uploadedByZohoId": "164193000000028001",
-          "uploadedAt": "2024-03-04T15:20:00.000Z",
-          "createdAt": "2024-03-04T15:20:00.000Z",
-          "modifiedAt": "2024-03-04T15:20:00.000Z",
-          "modifiedByEmail": null,
-          "modifiedByZohoId": null
-        }
-      ],
-      "invoices": []
+      ]
     }
   ],
-  "total": 14250,
+  "total": 8177,
   "page": 1,
   "pageSize": 200,
   "hasMore": true

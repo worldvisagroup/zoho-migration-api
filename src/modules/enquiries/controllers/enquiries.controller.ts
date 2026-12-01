@@ -24,7 +24,7 @@ export class EnquiriesController {
   @ApiOperation({
     summary: 'Retrieve migrated enquiries for database migration',
     description:
-      'Fetches migrated enquiry records from migrated_leads (type=leads) or migrated_contacts (type=contacts), resolves client info, owner email, interested service, destination country, source, attribution, and arrays of notes, calls, tasks, meetings, attachments, and invoices.',
+      'Fetches migrated enquiry records from migrated_leads (type=leads) or migrated_contacts (type=contacts), resolves client info, owner email, interested service, destination country, source, flattened attribution, education/profile fields, and connected visa applications with spouse skill assessments (for contacts).',
   })
   @ApiOkResponse({
     description: 'Paginated migration enquiries in standardized format',

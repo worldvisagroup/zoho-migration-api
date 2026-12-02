@@ -127,23 +127,23 @@ describe('EnquiriesService', () => {
       expect(enquiry.interestedService).toBe('permanent_residency');
       expect(enquiry.source).toBe('meta_ads');
       expect(enquiry.sourceDetails).toBe('Meta Ads');
-      expect(enquiry.Lead_Source).toBe('Meta Ads');
-      expect(enquiry.education).toBe('Masters Degree');
-      expect(enquiry.spouse_education).toBe('Bachelor Degree');
-      expect(enquiry.Total_work_experience).toBe(0);
-      expect(enquiry.Spouse_s_Name).toBeNull();
-      expect(enquiry.Spouse_s_Mobile_Number).toBeNull();
-      expect(enquiry.Spouse_s_DOB).toBe('1992-05-10T00:00:00.000Z');
-      expect(enquiry.Lead_Status).toBe('Nurture');
-      expect(enquiry.Designation).toBe('Engineer');
-      expect(enquiry.Languages_known).toEqual(['English', 'Hindi']);
-      expect(enquiry.GCLID).toBe('gclid_from_unified');
-      expect(enquiry.UTM_Lead_Source).toBe('meta_ads');
-      expect(enquiry.Campaign_Name).toBe('AU PR Campaign');
-      expect(enquiry.AdGroup_Name).toBe('Skilled Group');
-      expect(enquiry.facebookadvertmanager__Facebook_Ad).toBe('Leslie Testimonial Ad');
-      expect(enquiry.Ad_ID).toBe('6622647932867');
-      expect(enquiry.Cost_per_Click).toBe(0);
+      expect(enquiry.zohoFields.Lead_Source).toBe('Meta Ads');
+      expect(enquiry.zohoFields.education).toBe('Masters Degree');
+      expect(enquiry.zohoFields.spouse_education).toBe('Bachelor Degree');
+      expect(enquiry.zohoFields.Total_work_experience).toBe(0);
+      expect(enquiry.zohoFields.Spouse_s_Name).toBeNull();
+      expect(enquiry.zohoFields.Spouse_s_Mobile_Number).toBeNull();
+      expect(enquiry.zohoFields.Spouse_s_DOB).toBe('1992-05-10T00:00:00.000Z');
+      expect(enquiry.zohoFields.Lead_Status).toBe('Nurture');
+      expect(enquiry.zohoFields.Designation).toBe('Engineer');
+      expect(enquiry.zohoFields.Languages_known).toEqual(['English', 'Hindi']);
+      expect(enquiry.zohoFields.GCLID).toBe('gclid_from_unified');
+      expect(enquiry.zohoFields.UTM_Lead_Source).toBe('meta_ads');
+      expect(enquiry.zohoFields.Campaign_Name).toBe('AU PR Campaign');
+      expect(enquiry.zohoFields.AdGroup_Name).toBe('Skilled Group');
+      expect(enquiry.zohoFields.facebookadvertmanager__Facebook_Ad).toBe('Leslie Testimonial Ad');
+      expect(enquiry.zohoFields.Ad_ID).toBe('6622647932867');
+      expect(enquiry.zohoFields.Cost_per_Click).toBe(0);
       expect(enquiry).not.toHaveProperty('attribution');
       expect(enquiry).not.toHaveProperty('stage');
       expect(enquiry).not.toHaveProperty('status');
@@ -155,7 +155,7 @@ describe('EnquiriesService', () => {
       expect(enquiry).not.toHaveProperty('attachments');
       expect(enquiry).not.toHaveProperty('invoices');
       expect(enquiry).not.toHaveProperty('visaApplications');
-      expect(enquiry).not.toHaveProperty('Contact_Status');
+      expect(enquiry.zohoFields).not.toHaveProperty('Contact_Status');
     });
 
     it('should transform contact enquiries with contact fields, visaApplications, and spouseSkillAssessments', async () => {
@@ -226,15 +226,15 @@ describe('EnquiriesService', () => {
       expect(enquiry.destinationCountry).toBe('Canada');
       expect(enquiry.interestedService).toBe('permanent_residency');
       expect(enquiry.source).toBe('google_ads');
-      expect(enquiry.Contact_Status).toBe('Registered');
-      expect(enquiry.Current_Designation).toBe('Software Engineer');
-      expect(enquiry.spouse_education).toBe('Bachelor Degree');
-      expect(enquiry.Spouse_Education1).toBe('Bachelor Degree');
-      expect(enquiry.Spouse_s_Email).toBe('spouse@example.com');
-      expect(enquiry.Spouse_s_Phone).toBeNull();
-      expect(enquiry.Complete_professional_year_in_Australia).toBe(false);
-      expect(enquiry.Nauthi_Points).toBe(true);
-      expect(enquiry.Suggest_ANZSCO).toEqual(['Software Engineer']);
+      expect(enquiry.zohoFields.Contact_Status).toBe('Registered');
+      expect(enquiry.zohoFields.Current_Designation).toBe('Software Engineer');
+      expect(enquiry.zohoFields.spouse_education).toBe('Bachelor Degree');
+      expect(enquiry.zohoFields.Spouse_Education1).toBe('Bachelor Degree');
+      expect(enquiry.zohoFields.Spouse_s_Email).toBe('spouse@example.com');
+      expect(enquiry.zohoFields.Spouse_s_Phone).toBeNull();
+      expect(enquiry.zohoFields.Complete_professional_year_in_Australia).toBe(false);
+      expect(enquiry.zohoFields.Nauthi_Points).toBe(true);
+      expect(enquiry.zohoFields.Suggest_ANZSCO).toEqual(['Software Engineer']);
       expect(enquiry.visaApplications).toEqual([
         {
           zohoId: 'va_zoho_200',
@@ -250,8 +250,8 @@ describe('EnquiriesService', () => {
           ],
         },
       ]);
-      expect(enquiry).not.toHaveProperty('Lead_Status');
-      expect(enquiry).not.toHaveProperty('Ad_ID');
+      expect(enquiry.zohoFields).not.toHaveProperty('Lead_Status');
+      expect(enquiry.zohoFields).not.toHaveProperty('Ad_ID');
     });
 
     it('should select unified entry that minimizes delta t to Created_Time', async () => {

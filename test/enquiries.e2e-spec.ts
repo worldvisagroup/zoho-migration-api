@@ -363,10 +363,10 @@ describe('EnquiriesController (e2e)', () => {
       expect(lead1.interestedService).toBe('permanent_residency');
       expect(lead1.source).toBe('meta_ads');
       expect(lead1.sourceDetails).toBe('Meta Ads');
-      expect(lead1.education).toBe('Masters Degree');
-      expect(lead1.Lead_Status).toBe('Qualified');
-      expect(lead1.Campaign_Name).toBe('AU PR Campaign');
-      expect(lead1.facebookadvertmanager__Facebook_Ad).toBe('Leslie Testimonial Ad');
+      expect(lead1.zohoFields.education).toBe('Masters Degree');
+      expect(lead1.zohoFields.Lead_Status).toBe('Qualified');
+      expect(lead1.zohoFields.Campaign_Name).toBe('AU PR Campaign');
+      expect(lead1.zohoFields.facebookadvertmanager__Facebook_Ad).toBe('Leslie Testimonial Ad');
       expect(lead1.attribution).toBeUndefined();
       expect(lead1.stage).toBeUndefined();
       expect(lead1.status).toBeUndefined();
@@ -382,7 +382,7 @@ describe('EnquiriesController (e2e)', () => {
       expect(lead2.externalId).toBe('lead_002');
       expect(lead2.destinationCountry).toBe('United Kingdom');
       expect(lead2.interestedService).toBe('work_permit');
-      expect(lead2.education).toBe('Three Year Diploma');
+      expect(lead2.zohoFields.education).toBe('Three Year Diploma');
     });
 
     it('should return 200 with transformed contacts, visaApplications, and spouseSkillAssessments', async () => {
@@ -402,7 +402,7 @@ describe('EnquiriesController (e2e)', () => {
       expect(contact.destinationCountry).toBe('Canada');
       expect(contact.interestedService).toBe('permanent_residency');
       expect(contact.source).toBe('website');
-      expect(contact.Contact_Status).toBe('Registered');
+      expect(contact.zohoFields.Contact_Status).toBe('Registered');
       expect(contact.visaApplications).toEqual([
         {
           zohoId: 'va_001',
@@ -418,7 +418,7 @@ describe('EnquiriesController (e2e)', () => {
           ],
         },
       ]);
-      expect(contact.Lead_Status).toBeUndefined();
+      expect(contact.zohoFields.Lead_Status).toBeUndefined();
     });
 
     it('should support pagination parameters', async () => {

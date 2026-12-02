@@ -15,7 +15,7 @@
 
 ### Purpose
 
-The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It normalizes client contact data (emails and E.164 phone numbers), standardizes `interestedService` across 29 snake_case enums, resolves `destinationCountry`, `education`, and `spouse_education` via multi-tier cascading fallbacks, flattens campaign tracking and attribution fields with secondary fallback to `unified_entries`, exposes type-specific CRM assessment/profile fields, and—for Contacts—attaches connected `visaApplications` with normalized `spouseSkillAssessments`.
+The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It exposes normalized top-level core/audit fields (`externalId`, `externalType`, `client`, `ownerEmail`, `interestedService`, `destinationCountry`, `source`, `sourceDetails`, `createdAt`, `updatedAt`, `createdById`, `createdByEmail`, `modifiedAt`, `modifiedById`), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside `zohoFields`, and—for Contacts—attaches top-level `visaApplications` with normalized `spouseSkillAssessments`.
 
 ### Supported Query Parameters
 
@@ -58,16 +58,16 @@ Direct mapping from MongoDB `migrated_leads` / `migrated_contacts` and related c
 | `createdByEmail`     | `string \| null`            | `_zoho_created_by_id` &rarr; `migrated_users.email`           | Resolved creator email address, or `Created_By.email`, or `null`.                               |
 | `modifiedAt`         | `string` (ISO 8601)         | `Modified_Time`, `Created_Time`                               | Identical to `updatedAt`. Normalized UTC ISO 8601 timestamp.                                    |
 | `modifiedById`       | `string \| null`            | `_zoho_modified_by_id`, `Modified_By.id`                      | Cleaned Zoho user ID of last modifier, or `null`.                                               |
-| `education`          | `string \| null`            | `record.education` &rarr; `unified_entries.highestQualification` | Sanitized education qualification from CRM, falling back to `unified_entries`, or `null`.     |
-| `spouse_education`   | `string \| null`            | Leads: `spouse_education`; Contacts: `spouse_education` &rarr; `Spouse_Education1` | Sanitized spouse education qualification, or `null`.                        |
+| `zohoFields.education`        | `string \| null`            | `record.education` &rarr; `unified_entries.highestQualification` | Sanitized education qualification from CRM, falling back to `unified_entries`, or `null`.     |
+| `zohoFields.spouse_education` | `string \| null`            | Leads: `spouse_education`; Contacts: `spouse_education` &rarr; `Spouse_Education1` | Sanitized spouse education qualification, or `null`.                        |
 
-### B. Common CRM Fields (Leads & Contacts)
+### B. Common CRM Fields in `zohoFields` (Leads & Contacts)
 
 All 28 fields are mapped with exact CRM field names and sanitized against Zoho placeholder tokens (`-None-`, `N/A`, `NA`, `-`, `.`, `xxx`):
 
 `Lead_Source`, `Total_work_experience`, `work_experience`, `work_overseas_experience`, `Job_Occupation`, `Canadian_work_experience`, `english_language_ability`, `Language_Australia`, `PTE_Listening`, `PTE_Reading`, `PTE_Writing`, `PTE_Speaking`, `Study_in_regional_Australia1`, `Australian_study_requirement`, `Relative_in_Canada`, `Germany_Language`, `Skill_Assessing_Authority`, `Arrange_Employement_in_Canada`, `Spouse_s_Name`, `Spouse_s_Mobile_Number` (E.164 normalized), `Spouse_s_DOB` (UTC ISO 8601 via `normalizeDob`), `spouse_work_experience`, `Canadian_work_experience_Spouse`, `spouse_english_language_ability`, `IELTS_Listening_score_Spouse`, `IELTS_Reading_score_Spouse`, `IELTS_Writing_score_Spouse`, `IELTS_Speaking_score_Spouse`.
 
-### C. Flattened Attribution Fields (CRM Primary &rarr; `unified_entries.attribution` Fallback)
+### C. Attribution Fields in `zohoFields` (CRM Primary &rarr; `unified_entries.attribution` Fallback)
 
 | Target Field                         | Scope            | CRM Source                          | `unified_entries.attribution` Fallback | Notes                                                                 |
 | :----------------------------------- | :--------------- | :---------------------------------- | :------------------------------------- | :-------------------------------------------------------------------- |
@@ -95,11 +95,11 @@ All 28 fields are mapped with exact CRM field names and sanitized against Zoho p
 
 ### D. Contact-Only Fields (`type=contacts`)
 
-26 CRM fields + connected `visaApplications`:
+26 CRM fields inside `zohoFields` + top-level `visaApplications`:
 - `Contact_Status`, `Current_Designation`, `Current_Company_Name`, `Australian_skilled_employment_experience1`, `Outside_Australia_skilled_employment_experience`, `IELTS_Listening`, `IELTS_Reading`, `IELTS_Writing`, `IELTS_Speaking`, `TOEFL_Listening1`, `TOEFL_Reading1`, `TOEFL_Writing1`, `TOEFL_Speaking1`, `Complete_professional_year_in_Australia`, `Nauthi_Points`, `Credentialled_community_language`, `Suggested_ANZSCO`, `Suggest_ANZSCO` (sanitized array/string), `Arrange_Employement_Germany`, `Joint_Application_for_Germany`, `Provincial_or_territorial_nomination`, `Partner_skills_Aus`, `Spouse_Skill_Assessment`, `Spouse_s_Email` (normalized via `sanitizeEmail`), `Spouse_s_Phone` (E.164 normalized), `Spouse_Education1`.
 - `visaApplications`: Array of `{ zohoId, spouseSkillAssessments[] }` for every linked Visa Application (`_zoho_contact_id` or `Email`), where each spouse skill assessment maps `{ zohoId, name, relationship: 'Spouse', email, secondaryEmail, phone }`.
 
-### E. Lead-Only Fields (`type=leads`)
+### E. Lead-Only Fields in `zohoFields` (`type=leads`)
 
 22 CRM fields (+ 4 Lead-only attribution fields above):
 - `Lead_Status`, `Dead_Lead`, `Reason_For_Nurture`, `Reason_For_Not_Defferred`, `Reason_for_making_future_Lead`, `Designation`, `Company`, `Australian_skilled_employment_experience`, `IELTS_Listening_score`, `IELTS_Reading_score`, `IELTS_Writing_score`, `IELTS_Speaking_score`, `TOEFL_Listening_score`, `TOEFL_Reading_score`, `TOEFL_Writing_score`, `TOEFL_Speaking_score`, `Languages_known` (sanitized array/string), `Visa_Type`, `Arrange_Employement_Germanys`, `Joint_Application_for_Germanys`, `Partner_skills`, `spouse_Job_Profile`.
@@ -216,26 +216,11 @@ export interface EnquiryVisaApplicationDto {
   spouseSkillAssessments: SpouseSkillAssessmentDto[];
 }
 
-export interface EnquiryItemDto {
-  externalId: string;
-  externalType: EnquiryExternalType;
-  client: EnquiryClientDto;
-  ownerEmail: string | null;
-  interestedService: InterestedService | null;
-  destinationCountry: string | null;
-  source: EnquirySource;
-  sourceDetails: string | null;
-  createdAt: string;
-  updatedAt: string;
-  createdById: string | null;
-  createdByEmail: string | null;
-  modifiedAt: string;
-  modifiedById: string | null;
-
+export interface EnquiryZohoFieldsDto {
   education: string | null;
   spouse_education: string | null;
 
-  // Common CRM & Flattened Attribution Fields
+  // Common CRM & Attribution Fields
   Lead_Source: string | null;
   Total_work_experience: number | null;
   work_experience: number | null;
@@ -309,7 +294,6 @@ export interface EnquiryItemDto {
   Spouse_s_Email?: string | null;
   Spouse_s_Phone?: string | null;
   Spouse_Education1?: string | null;
-  visaApplications?: EnquiryVisaApplicationDto[];
 
   // Lead-only fields (present when externalType === 'Leads')
   Lead_Status?: string | null;
@@ -339,6 +323,25 @@ export interface EnquiryItemDto {
   Lead_ID?: string | null;
   facebookadvertmanager__Facebook_Ad?: string | null;
 }
+
+export interface EnquiryItemDto {
+  externalId: string;
+  externalType: EnquiryExternalType;
+  client: EnquiryClientDto;
+  ownerEmail: string | null;
+  interestedService: InterestedService | null;
+  destinationCountry: string | null;
+  source: EnquirySource;
+  sourceDetails: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdById: string | null;
+  createdByEmail: string | null;
+  modifiedAt: string;
+  modifiedById: string | null;
+  zohoFields: EnquiryZohoFieldsDto;
+  visaApplications?: EnquiryVisaApplicationDto[]; // Contacts only
+}
 ```
 
 ### Example JSON Response (`type=contacts`)
@@ -364,79 +367,81 @@ export interface EnquiryItemDto {
       "createdByEmail": "asha@worldvisa.in",
       "modifiedAt": "2024-03-05T14:30:00.000Z",
       "modifiedById": "164193000000028001",
-      "education": "Masters Degree",
-      "spouse_education": "Bachelor Degree",
-      "Lead_Source": "Facebook Ads",
-      "Total_work_experience": 8,
-      "work_experience": 8,
-      "work_overseas_experience": 3,
-      "Job_Occupation": "Software Engineer",
-      "Canadian_work_experience": 0,
-      "english_language_ability": "Expert",
-      "Language_Australia": "Superior",
-      "PTE_Listening": "79",
-      "PTE_Reading": "79",
-      "PTE_Writing": "79",
-      "PTE_Speaking": "79",
-      "Study_in_regional_Australia1": null,
-      "Australian_study_requirement": false,
-      "Relative_in_Canada": false,
-      "Germany_Language": null,
-      "Skill_Assessing_Authority": "Australian Computer Society (ACS)",
-      "Arrange_Employement_in_Canada": "No",
-      "Spouse_s_Name": "Rahul Sharma",
-      "Spouse_s_Mobile_Number": "+919876543211",
-      "Spouse_s_DOB": "1992-05-10T00:00:00.000Z",
-      "spouse_work_experience": 5,
-      "Canadian_work_experience_Spouse": 0,
-      "spouse_english_language_ability": "Proficient",
-      "IELTS_Listening_score_Spouse": 8,
-      "IELTS_Reading_score_Spouse": 7,
-      "IELTS_Writing_score_Spouse": 7,
-      "IELTS_Speaking_score_Spouse": 7,
-      "GCLID": null,
-      "FBCLID": "fb.1.1710000000.IwAR2...",
-      "UTM_Lead_Source": "facebook",
-      "UTM_Medium": "paid_social",
-      "UTM_Campaign_Name": "au_pr_oct_2024",
-      "UTM_Term": null,
-      "UTM_Content": "carousel_v1",
-      "Campaign_Name": "Australia PR Oct 2024",
-      "Campaigns_Name": "Australia PR Oct 2024",
-      "Ad_Campaign_Name": "Australia PR Oct 2024",
-      "AdGroup_Name": "Engineers & IT Professionals",
-      "Ad_Set": "Engineers & IT Professionals",
-      "Ad": "Carousel Ad - Skilled Migration",
-      "Keyword": null,
-      "Cost_per_Click": 0,
-      "Cost_per_Conversion": 0,
-      "leadchain0__Social_Lead_ID": "104928374619283",
-      "Contact_Status": "Registered",
-      "Current_Designation": "Senior Software Engineer",
-      "Current_Company_Name": "Accenture",
-      "Australian_skilled_employment_experience1": 0,
-      "Outside_Australia_skilled_employment_experience": 8,
-      "IELTS_Listening": 8,
-      "IELTS_Reading": 7,
-      "IELTS_Writing": 7,
-      "IELTS_Speaking": 7,
-      "TOEFL_Listening1": null,
-      "TOEFL_Reading1": null,
-      "TOEFL_Writing1": null,
-      "TOEFL_Speaking1": null,
-      "Complete_professional_year_in_Australia": false,
-      "Nauthi_Points": false,
-      "Credentialled_community_language": false,
-      "Suggested_ANZSCO": "Software Engineer",
-      "Suggest_ANZSCO": ["Software Engineer"],
-      "Arrange_Employement_Germany": "No",
-      "Joint_Application_for_Germany": "No",
-      "Provincial_or_territorial_nomination": false,
-      "Partner_skills_Aus": "Skill Assessable + Language Test",
-      "Spouse_Skill_Assessment": "Yes",
-      "Spouse_s_Email": "rahul.sharma@example.com",
-      "Spouse_s_Phone": "+919876543211",
-      "Spouse_Education1": "Bachelor Degree",
+      "zohoFields": {
+        "education": "Masters Degree",
+        "spouse_education": "Bachelor Degree",
+        "Lead_Source": "Facebook Ads",
+        "Total_work_experience": 8,
+        "work_experience": 8,
+        "work_overseas_experience": 3,
+        "Job_Occupation": "Software Engineer",
+        "Canadian_work_experience": 0,
+        "english_language_ability": "Expert",
+        "Language_Australia": "Superior",
+        "PTE_Listening": "79",
+        "PTE_Reading": "79",
+        "PTE_Writing": "79",
+        "PTE_Speaking": "79",
+        "Study_in_regional_Australia1": null,
+        "Australian_study_requirement": false,
+        "Relative_in_Canada": false,
+        "Germany_Language": null,
+        "Skill_Assessing_Authority": "Australian Computer Society (ACS)",
+        "Arrange_Employement_in_Canada": "No",
+        "Spouse_s_Name": "Rahul Sharma",
+        "Spouse_s_Mobile_Number": "+919876543211",
+        "Spouse_s_DOB": "1992-05-10T00:00:00.000Z",
+        "spouse_work_experience": 5,
+        "Canadian_work_experience_Spouse": 0,
+        "spouse_english_language_ability": "Proficient",
+        "IELTS_Listening_score_Spouse": 8,
+        "IELTS_Reading_score_Spouse": 7,
+        "IELTS_Writing_score_Spouse": 7,
+        "IELTS_Speaking_score_Spouse": 7,
+        "GCLID": null,
+        "FBCLID": "fb.1.1710000000.IwAR2...",
+        "UTM_Lead_Source": "facebook",
+        "UTM_Medium": "paid_social",
+        "UTM_Campaign_Name": "au_pr_oct_2024",
+        "UTM_Term": null,
+        "UTM_Content": "carousel_v1",
+        "Campaign_Name": "Australia PR Oct 2024",
+        "Campaigns_Name": "Australia PR Oct 2024",
+        "Ad_Campaign_Name": "Australia PR Oct 2024",
+        "AdGroup_Name": "Engineers & IT Professionals",
+        "Ad_Set": "Engineers & IT Professionals",
+        "Ad": "Carousel Ad - Skilled Migration",
+        "Keyword": null,
+        "Cost_per_Click": 0,
+        "Cost_per_Conversion": 0,
+        "leadchain0__Social_Lead_ID": "104928374619283",
+        "Contact_Status": "Registered",
+        "Current_Designation": "Senior Software Engineer",
+        "Current_Company_Name": "Accenture",
+        "Australian_skilled_employment_experience1": 0,
+        "Outside_Australia_skilled_employment_experience": 8,
+        "IELTS_Listening": 8,
+        "IELTS_Reading": 7,
+        "IELTS_Writing": 7,
+        "IELTS_Speaking": 7,
+        "TOEFL_Listening1": null,
+        "TOEFL_Reading1": null,
+        "TOEFL_Writing1": null,
+        "TOEFL_Speaking1": null,
+        "Complete_professional_year_in_Australia": false,
+        "Nauthi_Points": false,
+        "Credentialled_community_language": false,
+        "Suggested_ANZSCO": "Software Engineer",
+        "Suggest_ANZSCO": ["Software Engineer"],
+        "Arrange_Employement_Germany": "No",
+        "Joint_Application_for_Germany": "No",
+        "Provincial_or_territorial_nomination": false,
+        "Partner_skills_Aus": "Skill Assessable + Language Test",
+        "Spouse_Skill_Assessment": "Yes",
+        "Spouse_s_Email": "rahul.sharma@example.com",
+        "Spouse_s_Phone": "+919876543211",
+        "Spouse_Education1": "Bachelor Degree"
+      },
       "visaApplications": [
         {
           "zohoId": "1000000000000000101",

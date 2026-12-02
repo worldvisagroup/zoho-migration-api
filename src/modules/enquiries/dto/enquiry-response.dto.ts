@@ -109,102 +109,7 @@ export class EnquiryVisaApplicationDto {
   }
 }
 
-export class EnquiryItemDto {
-  @ApiProperty({ description: 'Original Zoho record ID', example: '164193000000192070' })
-  externalId: string;
-
-  @ApiProperty({
-    description: 'Source Zoho module type',
-    enum: ['Leads', 'Contacts'],
-    example: 'Leads',
-  })
-  externalType: EnquiryExternalType;
-
-  @ApiProperty({ description: 'Client contact details (email and phone)', type: EnquiryClientDto })
-  client: EnquiryClientDto;
-
-  @ApiProperty({
-    description: 'Email of assigned Zoho owner',
-    nullable: true,
-    example: 'asha@worldvisa.in',
-  })
-  ownerEmail: string | null;
-
-  @ApiProperty({
-    description: 'Normalized interested service',
-    nullable: true,
-    example: 'permanent_residency',
-    type: String,
-  })
-  interestedService: InterestedService | null;
-
-  @ApiProperty({
-    description: 'Target destination country',
-    nullable: true,
-    example: 'Australia',
-    type: String,
-  })
-  destinationCountry: string | null;
-
-  @ApiProperty({
-    description: 'Normalized enquiry source',
-    example: 'meta_ads',
-    enum: [
-      'google_ads',
-      'meta_ads',
-      'website',
-      'blog',
-      'pr_assessment',
-      'referral',
-      'walk_in',
-      'ivr',
-      'whatsapp',
-    ],
-  })
-  source: EnquirySource;
-
-  @ApiProperty({
-    description: 'Original unmodified Zoho Lead_Source string',
-    nullable: true,
-    example: 'Facebook Ads',
-  })
-  sourceDetails: string | null;
-
-  @ApiProperty({
-    description: 'Creation timestamp in UTC ISO format',
-    example: '2024-03-01T09:00:00.000Z',
-  })
-  createdAt: string;
-
-  @ApiProperty({
-    description: 'Update timestamp in UTC ISO format',
-    example: '2025-09-12T14:30:00.000Z',
-  })
-  updatedAt: string;
-
-  @ApiProperty({
-    description: 'Zoho Creator User ID',
-    nullable: true,
-    example: '164193000000028001',
-  })
-  createdById: string | null;
-
-  @ApiProperty({ description: 'Zoho Creator Email', nullable: true, example: 'asha@worldvisa.in' })
-  createdByEmail: string | null;
-
-  @ApiProperty({
-    description: 'Modification timestamp in UTC ISO format',
-    example: '2025-09-12T14:30:00.000Z',
-  })
-  modifiedAt: string;
-
-  @ApiProperty({
-    description: 'Zoho Modifier User ID',
-    nullable: true,
-    example: '164193000000028001',
-  })
-  modifiedById: string | null;
-
+export class EnquiryZohoFieldsDto {
   // Education & Spouse Education
   @ApiProperty({
     description:
@@ -445,12 +350,6 @@ export class EnquiryItemDto {
   @ApiPropertyOptional({ description: '[Contacts only] Contact Spouse_Education1 picklist', nullable: true, type: String, example: 'Bachelor Degree' })
   Spouse_Education1?: string | null;
 
-  @ApiPropertyOptional({
-    description: '[Contacts only] Connected visa applications and spouse skill assessments',
-    type: [EnquiryVisaApplicationDto],
-  })
-  visaApplications?: EnquiryVisaApplicationDto[];
-
   // Lead-Only Fields
   @ApiPropertyOptional({ description: '[Leads only] Lead status', nullable: true, type: String, example: 'Nurture' })
   Lead_Status?: string | null;
@@ -535,6 +434,124 @@ export class EnquiryItemDto {
 
   @ApiPropertyOptional({ description: '[Leads only] Facebook Ad name (CRM lookup/string -> unified_entries.attribution.adName)', nullable: true, type: String, example: 'Leslie Testimonial Ad' })
   facebookadvertmanager__Facebook_Ad?: string | null;
+
+  constructor(data: EnquiryZohoFieldsDto) {
+    Object.assign(this, data);
+    for (const key of Object.keys(this) as (keyof this)[]) {
+      if (this[key] === undefined) {
+        delete this[key];
+      }
+    }
+  }
+}
+
+export class EnquiryItemDto {
+  @ApiProperty({ description: 'Original Zoho record ID', example: '164193000000192070' })
+  externalId: string;
+
+  @ApiProperty({
+    description: 'Source Zoho module type',
+    enum: ['Leads', 'Contacts'],
+    example: 'Leads',
+  })
+  externalType: EnquiryExternalType;
+
+  @ApiProperty({ description: 'Client contact details (email and phone)', type: EnquiryClientDto })
+  client: EnquiryClientDto;
+
+  @ApiProperty({
+    description: 'Email of assigned Zoho owner',
+    nullable: true,
+    example: 'asha@worldvisa.in',
+  })
+  ownerEmail: string | null;
+
+  @ApiProperty({
+    description: 'Normalized interested service',
+    nullable: true,
+    example: 'permanent_residency',
+    type: String,
+  })
+  interestedService: InterestedService | null;
+
+  @ApiProperty({
+    description: 'Target destination country',
+    nullable: true,
+    example: 'Australia',
+    type: String,
+  })
+  destinationCountry: string | null;
+
+  @ApiProperty({
+    description: 'Normalized enquiry source',
+    example: 'meta_ads',
+    enum: [
+      'google_ads',
+      'meta_ads',
+      'website',
+      'blog',
+      'pr_assessment',
+      'referral',
+      'walk_in',
+      'ivr',
+      'whatsapp',
+    ],
+  })
+  source: EnquirySource;
+
+  @ApiProperty({
+    description: 'Original unmodified Zoho Lead_Source string',
+    nullable: true,
+    example: 'Facebook Ads',
+  })
+  sourceDetails: string | null;
+
+  @ApiProperty({
+    description: 'Creation timestamp in UTC ISO format',
+    example: '2024-03-01T09:00:00.000Z',
+  })
+  createdAt: string;
+
+  @ApiProperty({
+    description: 'Update timestamp in UTC ISO format',
+    example: '2025-09-12T14:30:00.000Z',
+  })
+  updatedAt: string;
+
+  @ApiProperty({
+    description: 'Zoho Creator User ID',
+    nullable: true,
+    example: '164193000000028001',
+  })
+  createdById: string | null;
+
+  @ApiProperty({ description: 'Zoho Creator Email', nullable: true, example: 'asha@worldvisa.in' })
+  createdByEmail: string | null;
+
+  @ApiProperty({
+    description: 'Modification timestamp in UTC ISO format',
+    example: '2025-09-12T14:30:00.000Z',
+  })
+  modifiedAt: string;
+
+  @ApiProperty({
+    description: 'Zoho Modifier User ID',
+    nullable: true,
+    example: '164193000000028001',
+  })
+  modifiedById: string | null;
+
+  @ApiProperty({
+    description: 'Mapped Zoho CRM profile, education, language, and attribution fields',
+    type: EnquiryZohoFieldsDto,
+  })
+  zohoFields: EnquiryZohoFieldsDto;
+
+  @ApiPropertyOptional({
+    description: '[Contacts only] Connected visa applications and spouse skill assessments',
+    type: [EnquiryVisaApplicationDto],
+  })
+  visaApplications?: EnquiryVisaApplicationDto[];
 
   constructor(data: EnquiryItemDto) {
     Object.assign(this, data);

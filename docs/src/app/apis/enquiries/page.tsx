@@ -65,7 +65,7 @@ export default function EnquiriesApiDocPage() {
           </div>
 
           <p className="text-xs text-slate-300 leading-relaxed">
-            The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (<code className="text-sky-300 font-mono">migrated_leads</code>) or Zoho CRM Contacts (<code className="text-sky-300 font-mono">migrated_contacts</code>), selected via the mandatory <code className="text-sky-300 font-mono">type</code> query parameter. It emits <code className="text-sky-300 font-mono">externalType</code> (<code className="text-slate-200">&apos;Leads&apos;</code> or <code className="text-slate-200">&apos;Contacts&apos;</code>), normalizes client contact data, resolves <code className="text-sky-300 font-mono">interestedService</code>, <code className="text-sky-300 font-mono">destinationCountry</code>, <code className="text-sky-300 font-mono">education</code>, and <code className="text-sky-300 font-mono">spouse_education</code>, flattens attribution fields with secondary fallback to <code className="text-sky-300 font-mono">unified_entries</code>, maps common and type-specific CRM fields, and—for Contacts—attaches connected <code className="text-sky-300 font-mono">visaApplications</code> with normalized <code className="text-sky-300 font-mono">spouseSkillAssessments</code>.
+            The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (<code className="text-sky-300 font-mono">migrated_leads</code>) or Zoho CRM Contacts (<code className="text-sky-300 font-mono">migrated_contacts</code>), selected via the mandatory <code className="text-sky-300 font-mono">type</code> query parameter. It exposes normalized top-level core/audit fields (<code className="text-sky-300 font-mono">externalId</code>, <code className="text-sky-300 font-mono">externalType</code>, <code className="text-sky-300 font-mono">client</code>, <code className="text-sky-300 font-mono">ownerEmail</code>, <code className="text-sky-300 font-mono">interestedService</code>, <code className="text-sky-300 font-mono">destinationCountry</code>, <code className="text-sky-300 font-mono">source</code>, <code className="text-sky-300 font-mono">sourceDetails</code>, <code className="text-sky-300 font-mono">createdAt</code>, <code className="text-sky-300 font-mono">updatedAt</code>, <code className="text-sky-300 font-mono">createdById</code>, <code className="text-sky-300 font-mono">createdByEmail</code>, <code className="text-sky-300 font-mono">modifiedAt</code>, <code className="text-sky-300 font-mono">modifiedById</code>), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside <code className="text-sky-300 font-mono">zohoFields</code>, and—for Contacts—attaches top-level <code className="text-sky-300 font-mono">visaApplications</code> with normalized <code className="text-sky-300 font-mono">spouseSkillAssessments</code>.
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0c1322]">
@@ -241,46 +241,46 @@ export default function EnquiriesApiDocPage() {
                   <td className="px-4 py-2.5">9 normalized channels (default <code className="text-amber-300">&apos;website&apos;</code>) plus sanitized raw <code className="text-slate-300">Lead_Source</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">education</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields.education</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">string | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">education &rarr; unified_entries.highestQualification</td>
                   <td className="px-4 py-2.5">Both</td>
                   <td className="px-4 py-2.5">Sanitized CRM education qualification with fallback to matched <code className="text-slate-300">unified_entries</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">spouse_education</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields.spouse_education</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">string | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">spouse_education / Spouse_Education1</td>
                   <td className="px-4 py-2.5">Both</td>
                   <td className="px-4 py-2.5">Leads: <code className="text-slate-300">spouse_education</code>; Contacts: <code className="text-slate-300">spouse_education</code> &rarr; <code className="text-slate-300">Spouse_Education1</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">Common CRM Fields (28)</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields (Common CRM, 28)</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">mixed | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">Lead_Source, Total_work_experience, PTE_*, Spouse_s_*</td>
                   <td className="px-4 py-2.5">Both</td>
-                  <td className="px-4 py-2.5">Exact CRM field names; normalizes <code className="text-slate-300">Spouse_s_DOB</code> and <code className="text-slate-300">Spouse_s_Mobile_Number</code>.</td>
+                  <td className="px-4 py-2.5">Exact CRM field names inside <code className="text-slate-300">zohoFields</code>; normalizes <code className="text-slate-300">Spouse_s_DOB</code> and <code className="text-slate-300">Spouse_s_Mobile_Number</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">Flattened Attribution (17 + 4)</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields (Attribution, 17 + 4)</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">string | number | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">GCLID, FBCLID, UTM_*, Campaign_*, Ad_*, Lead_ID, Facebook_Ad</td>
                   <td className="px-4 py-2.5">17 Both / 4 Leads</td>
-                  <td className="px-4 py-2.5">Top-level CRM attribution fields with sanitized fallback to matched <code className="text-slate-300">unified_entries.attribution</code>.</td>
+                  <td className="px-4 py-2.5">Attribution fields inside <code className="text-slate-300">zohoFields</code> with sanitized fallback to matched <code className="text-slate-300">unified_entries.attribution</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">Contact-Only Fields (26)</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields (Contact-Only, 26)</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">mixed | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">Contact_Status, Current_*, IELTS_*, TOEFL_*1, Spouse_*</td>
                   <td className="px-4 py-2.5">Contacts</td>
-                  <td className="px-4 py-2.5">Emitted only when <code className="text-slate-200">type=contacts</code>; normalizes <code className="text-slate-300">Spouse_s_Email</code> and <code className="text-slate-300">Spouse_s_Phone</code>.</td>
+                  <td className="px-4 py-2.5">Emitted inside <code className="text-slate-300">zohoFields</code> when <code className="text-slate-200">type=contacts</code>; normalizes <code className="text-slate-300">Spouse_s_Email</code> and <code className="text-slate-300">Spouse_s_Phone</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">Lead-Only Fields (22)</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields (Lead-Only, 22)</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">mixed | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">Lead_Status, Dead_Lead, Reason_*, IELTS_*_score, Visa_Type</td>
                   <td className="px-4 py-2.5">Leads</td>
-                  <td className="px-4 py-2.5">Emitted only when <code className="text-slate-200">type=leads</code>; includes <code className="text-slate-300">Languages_known</code> and <code className="text-slate-300">spouse_Job_Profile</code>.</td>
+                  <td className="px-4 py-2.5">Emitted inside <code className="text-slate-300">zohoFields</code> when <code className="text-slate-200">type=leads</code>; includes <code className="text-slate-300">Languages_known</code> and <code className="text-slate-300">spouse_Job_Profile</code>.</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">visaApplications</td>
@@ -535,26 +535,11 @@ export interface EnquiryVisaApplicationDto {
   spouseSkillAssessments: SpouseSkillAssessmentDto[];
 }
 
-export interface EnquiryItemDto {
-  externalId: string;
-  externalType: EnquiryExternalType;
-  client: EnquiryClientDto;
-  ownerEmail: string | null;
-  interestedService: InterestedService | null;
-  destinationCountry: string | null;
-  source: EnquirySource;
-  sourceDetails: string | null;
-  createdAt: string;
-  updatedAt: string;
-  createdById: string | null;
-  createdByEmail: string | null;
-  modifiedAt: string;
-  modifiedById: string | null;
-
+export interface EnquiryZohoFieldsDto {
   education: string | null;
   spouse_education: string | null;
 
-  // Common CRM & Flattened Attribution Fields (28 CRM + 17 Attribution)
+  // Common CRM & Attribution Fields (28 CRM + 17 Attribution)
   Lead_Source: string | null;
   Total_work_experience: number | null;
   work_experience: number | null;
@@ -628,7 +613,6 @@ export interface EnquiryItemDto {
   Spouse_s_Email?: string | null;
   Spouse_s_Phone?: string | null;
   Spouse_Education1?: string | null;
-  visaApplications?: EnquiryVisaApplicationDto[];
 
   // Lead-only fields (omitted for Contacts)
   Lead_Status?: string | null;
@@ -657,6 +641,25 @@ export interface EnquiryItemDto {
   Lead_Form_ID?: string | null;
   Lead_ID?: string | null;
   facebookadvertmanager__Facebook_Ad?: string | null;
+}
+
+export interface EnquiryItemDto {
+  externalId: string;
+  externalType: EnquiryExternalType;
+  client: EnquiryClientDto;
+  ownerEmail: string | null;
+  interestedService: InterestedService | null;
+  destinationCountry: string | null;
+  source: EnquirySource;
+  sourceDetails: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdById: string | null;
+  createdByEmail: string | null;
+  modifiedAt: string;
+  modifiedById: string | null;
+  zohoFields: EnquiryZohoFieldsDto;
+  visaApplications?: EnquiryVisaApplicationDto[]; // Contacts only
 }
 
 export interface EnquiriesResponseDto {
@@ -693,35 +696,37 @@ export interface EnquiriesResponseDto {
       "createdByEmail": "asha@worldvisa.in",
       "modifiedAt": "2024-03-05T14:30:00.000Z",
       "modifiedById": "164193000000028001",
-      "education": "Masters Degree",
-      "spouse_education": "Bachelor Degree",
-      "Lead_Source": "Facebook Ads",
-      "Total_work_experience": 8,
-      "work_experience": 8,
-      "Job_Occupation": "Software Engineer",
-      "english_language_ability": "Expert",
-      "Language_Australia": "Superior",
-      "Spouse_s_Name": "Rahul Sharma",
-      "Spouse_s_Mobile_Number": "+919876543211",
-      "Spouse_s_DOB": "1992-05-10T00:00:00.000Z",
-      "GCLID": null,
-      "FBCLID": "fb.1.1710000000.IwAR2...",
-      "UTM_Lead_Source": "facebook",
-      "UTM_Medium": "paid_social",
-      "UTM_Campaign_Name": "au_pr_oct_2024",
-      "Campaign_Name": "Australia PR Oct 2024",
-      "AdGroup_Name": "Engineers & IT Professionals",
-      "Ad": "Carousel Ad - Skilled Migration",
-      "Cost_per_Click": 0,
-      "Cost_per_Conversion": 0,
-      "leadchain0__Social_Lead_ID": "104928374619283",
-      "Contact_Status": "Registered",
-      "Current_Designation": "Senior Software Engineer",
-      "Current_Company_Name": "Accenture",
-      "Suggest_ANZSCO": ["Software Engineer"],
-      "Spouse_s_Email": "rahul.sharma@example.com",
-      "Spouse_s_Phone": "+919876543211",
-      "Spouse_Education1": "Bachelor Degree",
+      "zohoFields": {
+        "education": "Masters Degree",
+        "spouse_education": "Bachelor Degree",
+        "Lead_Source": "Facebook Ads",
+        "Total_work_experience": 8,
+        "work_experience": 8,
+        "Job_Occupation": "Software Engineer",
+        "english_language_ability": "Expert",
+        "Language_Australia": "Superior",
+        "Spouse_s_Name": "Rahul Sharma",
+        "Spouse_s_Mobile_Number": "+919876543211",
+        "Spouse_s_DOB": "1992-05-10T00:00:00.000Z",
+        "GCLID": null,
+        "FBCLID": "fb.1.1710000000.IwAR2...",
+        "UTM_Lead_Source": "facebook",
+        "UTM_Medium": "paid_social",
+        "UTM_Campaign_Name": "au_pr_oct_2024",
+        "Campaign_Name": "Australia PR Oct 2024",
+        "AdGroup_Name": "Engineers & IT Professionals",
+        "Ad": "Carousel Ad - Skilled Migration",
+        "Cost_per_Click": 0,
+        "Cost_per_Conversion": 0,
+        "leadchain0__Social_Lead_ID": "104928374619283",
+        "Contact_Status": "Registered",
+        "Current_Designation": "Senior Software Engineer",
+        "Current_Company_Name": "Accenture",
+        "Suggest_ANZSCO": ["Software Engineer"],
+        "Spouse_s_Email": "rahul.sharma@example.com",
+        "Spouse_s_Phone": "+919876543211",
+        "Spouse_Education1": "Bachelor Degree"
+      },
       "visaApplications": [
         {
           "zohoId": "1000000000000000101",

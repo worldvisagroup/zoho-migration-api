@@ -467,20 +467,20 @@ export class EnquiryItemDto {
   ownerEmail: string | null;
 
   @ApiProperty({
-    description: 'Normalized interested service',
+    description: 'Normalized interested service (zohoService)',
     nullable: true,
     example: 'permanent_residency',
     type: String,
   })
-  interestedService: InterestedService | null;
+  zohoService: InterestedService | null;
 
   @ApiProperty({
-    description: 'Target destination country',
+    description: 'Target destination country (zohoCountry)',
     nullable: true,
     example: 'Australia',
     type: String,
   })
-  destinationCountry: string | null;
+  zohoCountry: string | null;
 
   @ApiProperty({
     description: 'Normalized enquiry source',

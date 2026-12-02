@@ -65,7 +65,7 @@ export default function EnquiriesApiDocPage() {
           </div>
 
           <p className="text-xs text-slate-300 leading-relaxed">
-            The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (<code className="text-sky-300 font-mono">migrated_leads</code>) or Zoho CRM Contacts (<code className="text-sky-300 font-mono">migrated_contacts</code>), selected via the mandatory <code className="text-sky-300 font-mono">type</code> query parameter. It exposes normalized top-level core/audit fields (<code className="text-sky-300 font-mono">externalId</code>, <code className="text-sky-300 font-mono">externalType</code>, <code className="text-sky-300 font-mono">client</code>, <code className="text-sky-300 font-mono">ownerEmail</code>, <code className="text-sky-300 font-mono">interestedService</code>, <code className="text-sky-300 font-mono">destinationCountry</code>, <code className="text-sky-300 font-mono">source</code>, <code className="text-sky-300 font-mono">sourceDetails</code>, <code className="text-sky-300 font-mono">createdAt</code>, <code className="text-sky-300 font-mono">updatedAt</code>, <code className="text-sky-300 font-mono">createdById</code>, <code className="text-sky-300 font-mono">createdByEmail</code>, <code className="text-sky-300 font-mono">modifiedAt</code>, <code className="text-sky-300 font-mono">modifiedById</code>), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside <code className="text-sky-300 font-mono">zohoFields</code>, and—for Contacts—attaches top-level <code className="text-sky-300 font-mono">visaApplications</code> with normalized <code className="text-sky-300 font-mono">spouseSkillAssessments</code>.
+            The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (<code className="text-sky-300 font-mono">migrated_leads</code>) or Zoho CRM Contacts (<code className="text-sky-300 font-mono">migrated_contacts</code>), selected via the mandatory <code className="text-sky-300 font-mono">type</code> query parameter. It exposes normalized top-level core/audit fields (<code className="text-sky-300 font-mono">externalId</code>, <code className="text-sky-300 font-mono">externalType</code>, <code className="text-sky-300 font-mono">client</code>, <code className="text-sky-300 font-mono">ownerEmail</code>, <code className="text-sky-300 font-mono">zohoService</code>, <code className="text-sky-300 font-mono">zohoCountry</code>, <code className="text-sky-300 font-mono">source</code>, <code className="text-sky-300 font-mono">sourceDetails</code>, <code className="text-sky-300 font-mono">createdAt</code>, <code className="text-sky-300 font-mono">updatedAt</code>, <code className="text-sky-300 font-mono">createdById</code>, <code className="text-sky-300 font-mono">createdByEmail</code>, <code className="text-sky-300 font-mono">modifiedAt</code>, <code className="text-sky-300 font-mono">modifiedById</code>), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside <code className="text-sky-300 font-mono">zohoFields</code>, and—for Contacts—attaches top-level <code className="text-sky-300 font-mono">visaApplications</code> with normalized <code className="text-sky-300 font-mono">spouseSkillAssessments</code>.
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0c1322]">
@@ -220,14 +220,14 @@ export default function EnquiriesApiDocPage() {
                   <td className="px-4 py-2.5">Resolved via <code className="text-slate-300">migrated_users</code>, or <code className="text-slate-300">Owner.email</code>, or <code className="text-slate-400">null</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">interestedService</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoService</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">InterestedService | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">Service_Required1 / Finalized / Visa Apps / Unified</td>
                   <td className="px-4 py-2.5">Both</td>
                   <td className="px-4 py-2.5">Normalized into one of 29 snake_case enums via prioritized cascade, or <code className="text-slate-400">null</code>.</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">destinationCountry</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoCountry</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">string | null</td>
                   <td className="px-4 py-2.5 font-mono text-slate-300">country_addressed / finalised / Visa Apps / Unified</td>
                   <td className="px-4 py-2.5">Both</td>
@@ -648,8 +648,8 @@ export interface EnquiryItemDto {
   externalType: EnquiryExternalType;
   client: EnquiryClientDto;
   ownerEmail: string | null;
-  interestedService: InterestedService | null;
-  destinationCountry: string | null;
+  zohoService: InterestedService | null;
+  zohoCountry: string | null;
   source: EnquirySource;
   sourceDetails: string | null;
   createdAt: string;
@@ -686,8 +686,8 @@ export interface EnquiriesResponseDto {
         "phone": "+919876543210"
       },
       "ownerEmail": "asha@worldvisa.in",
-      "interestedService": "permanent_residency",
-      "destinationCountry": "Australia",
+      "zohoService": "permanent_residency",
+      "zohoCountry": "Australia",
       "source": "meta_ads",
       "sourceDetails": "Facebook Ads",
       "createdAt": "2024-03-01T09:00:00.000Z",

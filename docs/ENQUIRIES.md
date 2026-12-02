@@ -15,7 +15,7 @@
 
 ### Purpose
 
-The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It exposes normalized top-level core/audit fields (`externalId`, `externalType`, `client`, `ownerEmail`, `interestedService`, `destinationCountry`, `source`, `sourceDetails`, `createdAt`, `updatedAt`, `createdById`, `createdByEmail`, `modifiedAt`, `modifiedById`), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside `zohoFields`, and—for Contacts—attaches top-level `visaApplications` with normalized `spouseSkillAssessments`.
+The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It exposes normalized top-level core/audit fields (`externalId`, `externalType`, `client`, `ownerEmail`, `zohoService`, `zohoCountry`, `source`, `sourceDetails`, `createdAt`, `updatedAt`, `createdById`, `createdByEmail`, `modifiedAt`, `modifiedById`), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside `zohoFields`, and—for Contacts—attaches top-level `visaApplications` with normalized `spouseSkillAssessments`.
 
 ### Supported Query Parameters
 
@@ -48,8 +48,8 @@ Direct mapping from MongoDB `migrated_leads` / `migrated_contacts` and related c
 | `client.email`       | `string \| null`            | `Email`, `Secondary_Email`                                    | Normalized lowercase email address. Null if missing/unparseable.                                |
 | `client.phone`       | `string \| null`            | `Phone`, `Mobile`, `Country_Code`                             | E.164 formatted international phone number. Null if missing/unparseable.                        |
 | `ownerEmail`         | `string \| null`            | `_zoho_owner_id` / `Owner.id` &rarr; `migrated_users.email`   | Resolved email of assigned Zoho CRM staff owner, or `Owner.email`, or `null`.                   |
-| `interestedService`  | `InterestedService \| null` | Multiple fields (see Section 3)                               | Normalized to one of 29 snake_case enums via prioritized cascade, or `null`.                    |
-| `destinationCountry` | `string \| null`            | Multiple fields (see Section 3)                               | Sanitized target country via cascade across CRM, Visa Apps, and `unified_entries`, or `null`.   |
+| `zohoService`        | `InterestedService \| null` | Multiple fields (see Section 3)                               | Normalized to one of 29 snake_case enums via prioritized cascade, or `null`.                    |
+| `zohoCountry`        | `string \| null`            | Multiple fields (see Section 3)                               | Sanitized target country via cascade across CRM, Visa Apps, and `unified_entries`, or `null`.   |
 | `source`             | `EnquirySource`             | `Lead_Source`                                                 | Normalized into 9 discrete enum channels (`google_ads`, `meta_ads`, etc.). Defaults to `'website'`. |
 | `sourceDetails`      | `string \| null`            | `Lead_Source`                                                 | Sanitized trimmed Zoho `Lead_Source` string, or `null`.                                         |
 | `createdAt`          | `string` (ISO 8601)         | `Created_Time`                                                | UTC ISO 8601 timestamp. Falls back to Unix Epoch if invalid/missing.                            |
@@ -167,7 +167,7 @@ Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `web
 | :------------------------------------------------ | :----------------------------------------------------- | :---------------------------------------------------------------- |
 | `client.email` / `client.phone`                   | Missing, invalid, or unparseable                       | `null`                                                            |
 | `ownerEmail` / `createdByEmail`                   | User ID missing or not in `migrated_users`             | Falls back to embedded `Owner.email` / `Created_By.email` &rarr; `null` |
-| `interestedService` / `destinationCountry`        | Missing or invalid on CRM record                       | Cascade to latest Visa App &rarr; `unified_entries` &rarr; `null` |
+| `zohoService` / `zohoCountry`                     | Missing or invalid on CRM record                       | Cascade to latest Visa App &rarr; `unified_entries` &rarr; `null` |
 | `education`                                       | Missing or sentinel (`-None-`, `N/A`)                  | `unified_entries.highestQualification` &rarr; `null`              |
 | `spouse_education`                                | Missing or sentinel on Contacts                        | `spouse_education` &rarr; `Spouse_Education1` &rarr; `null`       |
 | `Spouse_s_Name` / `Job_Occupation` / `spouse_Job_Profile` | Placeholders (`XXX`, `NA`, `-`, `.`, `0`)      | `null`                                                            |
@@ -329,8 +329,8 @@ export interface EnquiryItemDto {
   externalType: EnquiryExternalType;
   client: EnquiryClientDto;
   ownerEmail: string | null;
-  interestedService: InterestedService | null;
-  destinationCountry: string | null;
+  zohoService: InterestedService | null;
+  zohoCountry: string | null;
   source: EnquirySource;
   sourceDetails: string | null;
   createdAt: string;
@@ -357,8 +357,8 @@ export interface EnquiryItemDto {
         "phone": "+919876543210"
       },
       "ownerEmail": "asha@worldvisa.in",
-      "interestedService": "permanent_residency",
-      "destinationCountry": "Australia",
+      "zohoService": "permanent_residency",
+      "zohoCountry": "Australia",
       "source": "meta_ads",
       "sourceDetails": "Facebook Ads",
       "createdAt": "2024-03-01T09:00:00.000Z",

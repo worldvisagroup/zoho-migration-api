@@ -359,8 +359,8 @@ describe('EnquiriesController (e2e)', () => {
         phone: '+919876543210',
       });
       expect(lead1.ownerEmail).toBe('asha@worldvisa.in');
-      expect(lead1.destinationCountry).toBe('Australia');
-      expect(lead1.interestedService).toBe('permanent_residency');
+      expect(lead1.zohoCountry).toBe('Australia');
+      expect(lead1.zohoService).toBe('permanent_residency');
       expect(lead1.source).toBe('meta_ads');
       expect(lead1.sourceDetails).toBe('Meta Ads');
       expect(lead1.zohoFields.education).toBe('Masters Degree');
@@ -380,8 +380,8 @@ describe('EnquiriesController (e2e)', () => {
       expect(lead1.visaApplications).toBeUndefined();
 
       expect(lead2.externalId).toBe('lead_002');
-      expect(lead2.destinationCountry).toBe('United Kingdom');
-      expect(lead2.interestedService).toBe('work_permit');
+      expect(lead2.zohoCountry).toBe('United Kingdom');
+      expect(lead2.zohoService).toBe('work_permit');
       expect(lead2.zohoFields.education).toBe('Three Year Diploma');
     });
 
@@ -399,8 +399,8 @@ describe('EnquiriesController (e2e)', () => {
         email: 'john.smith@example.com',
         phone: '+919876543212',
       });
-      expect(contact.destinationCountry).toBe('Canada');
-      expect(contact.interestedService).toBe('permanent_residency');
+      expect(contact.zohoCountry).toBe('Canada');
+      expect(contact.zohoService).toBe('permanent_residency');
       expect(contact.source).toBe('website');
       expect(contact.zohoFields.Contact_Status).toBe('Registered');
       expect(contact.visaApplications).toEqual([

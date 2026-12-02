@@ -360,8 +360,8 @@ export class EnquiriesService {
       record.Created_Time,
     );
 
-    // Destination Country Resolution
-    const destinationCountry =
+    // Destination Country Resolution (zohoCountry)
+    const zohoCountry =
       type === 'leads'
         ? resolveLeadDestinationCountry(
             (record as MigratedLeadEntity).country_addressed,
@@ -376,8 +376,8 @@ export class EnquiriesService {
             bestUnified?.destinationCountry,
           );
 
-    // Interested Service Resolution
-    const interestedService =
+    // Interested Service Resolution (zohoService)
+    const zohoService =
       type === 'leads'
         ? resolveInterestedServiceCascade(
             (record as MigratedLeadEntity).Service_Required1,
@@ -454,8 +454,8 @@ export class EnquiriesService {
       externalType: (type === 'leads' ? 'Leads' : 'Contacts') as 'Leads' | 'Contacts',
       client,
       ownerEmail,
-      interestedService,
-      destinationCountry,
+      zohoService,
+      zohoCountry,
       source,
       sourceDetails,
       createdAt,

@@ -123,8 +123,8 @@ describe('EnquiriesService', () => {
         phone: '+919876543210',
       });
       expect(enquiry.ownerEmail).toBe('asha@example.com');
-      expect(enquiry.destinationCountry).toBe('Australia');
-      expect(enquiry.interestedService).toBe('permanent_residency');
+      expect(enquiry.zohoCountry).toBe('Australia');
+      expect(enquiry.zohoService).toBe('permanent_residency');
       expect(enquiry.source).toBe('meta_ads');
       expect(enquiry.sourceDetails).toBe('Meta Ads');
       expect(enquiry.zohoFields.Lead_Source).toBe('Meta Ads');
@@ -223,8 +223,8 @@ describe('EnquiriesService', () => {
       const enquiry = result.data[0];
       expect(enquiry.externalId).toBe('contact_200');
       expect(enquiry.externalType).toBe('Contacts');
-      expect(enquiry.destinationCountry).toBe('Canada');
-      expect(enquiry.interestedService).toBe('permanent_residency');
+      expect(enquiry.zohoCountry).toBe('Canada');
+      expect(enquiry.zohoService).toBe('permanent_residency');
       expect(enquiry.source).toBe('google_ads');
       expect(enquiry.zohoFields.Contact_Status).toBe('Registered');
       expect(enquiry.zohoFields.Current_Designation).toBe('Software Engineer');
@@ -289,7 +289,7 @@ describe('EnquiriesService', () => {
       mockRepository.batchFindUnifiedEntries.mockResolvedValue([farEntry, closeEntry]);
 
       const result = await service.getEnquiries({ type: EnquiryType.LEADS, page: 1, limit: 10 });
-      expect(result.data[0].destinationCountry).toBe('Australia');
+      expect(result.data[0].zohoCountry).toBe('Australia');
     });
 
     it('should return null when phone or email is missing or unparseable', async () => {

@@ -24,7 +24,7 @@ export class EnquiriesController {
   @ApiOperation({
     summary: 'Retrieve migrated enquiries for database migration',
     description:
-      'Fetches migrated enquiry records from migrated_leads (type=leads) or migrated_contacts (type=contacts), resolves top-level client info, owner email, zohoService, zohoCountry, source, audit metadata, connected visa applications with spouse skill assessments (for contacts), and nests all mapped Zoho CRM, education, and attribution fields under zohoFields.',
+      'Fetches migrated enquiry records from migrated_leads (type=leads) or migrated_contacts (type=contacts), resolves top-level firstName, lastName, email, phone (falling back to linked visa applications matched by _zoho_contact_id/_zoho_lead_id), ownerEmail, zohoService, zohoCountry, audit metadata, connected visa applications with spouse skill assessments (for contacts), and nests all mapped Zoho CRM, education, and attribution fields under zohoFields.',
   })
   @ApiOkResponse({
     description: 'Paginated migration enquiries in standardized format',

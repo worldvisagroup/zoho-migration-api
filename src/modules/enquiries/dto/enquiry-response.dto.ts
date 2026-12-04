@@ -1,31 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { InterestedService } from '../utils/enquiry-service.util.js';
-import type { EnquirySource } from '../utils/enquiry-source.util.js';
 
 export type EnquiryExternalType = 'Leads' | 'Contacts';
-
-export class EnquiryClientDto {
-  @ApiProperty({
-    description: 'Client normalized email address, or null if missing/unparseable',
-    example: 'jane@example.com',
-    type: String,
-    nullable: true,
-  })
-  email: string | null;
-
-  @ApiProperty({
-    description: 'Client normalized international phone number, or null if missing/unparseable',
-    example: '+919876543210',
-    type: String,
-    nullable: true,
-  })
-  phone: string | null;
-
-  constructor(data: { email: string | null; phone: string | null }) {
-    this.email = data.email;
-    this.phone = data.phone;
-  }
-}
 
 export class SpouseSkillAssessmentDto {
   @ApiProperty({
@@ -456,8 +432,27 @@ export class EnquiryItemDto {
   })
   externalType: EnquiryExternalType;
 
-  @ApiProperty({ description: 'Client contact details (email and phone)', type: EnquiryClientDto })
-  client: EnquiryClientDto;
+  @ApiProperty({ description: 'Normalized first name', example: 'Jane' })
+  firstName: string;
+
+  @ApiProperty({ description: 'Normalized last name', example: 'Doe' })
+  lastName: string;
+
+  @ApiProperty({
+    description: 'Client normalized email address (with linked visa application fallback), or null',
+    example: 'jane@example.com',
+    type: String,
+    nullable: true,
+  })
+  email: string | null;
+
+  @ApiProperty({
+    description: 'Client normalized E.164 phone number (with linked visa application fallback), or null',
+    example: '+919876543210',
+    type: String,
+    nullable: true,
+  })
+  phone: string | null;
 
   @ApiProperty({
     description: 'Email of assigned Zoho owner',
@@ -481,30 +476,6 @@ export class EnquiryItemDto {
     type: String,
   })
   zohoCountry: string | null;
-
-  @ApiProperty({
-    description: 'Normalized enquiry source',
-    example: 'meta_ads',
-    enum: [
-      'google_ads',
-      'meta_ads',
-      'website',
-      'blog',
-      'pr_assessment',
-      'referral',
-      'walk_in',
-      'ivr',
-      'whatsapp',
-    ],
-  })
-  source: EnquirySource;
-
-  @ApiProperty({
-    description: 'Original unmodified Zoho Lead_Source string',
-    nullable: true,
-    example: 'Facebook Ads',
-  })
-  sourceDetails: string | null;
 
   @ApiProperty({
     description: 'Creation timestamp in UTC ISO format',

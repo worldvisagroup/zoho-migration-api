@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  extractNames,
   normalizeDob,
   normalizeEmail,
   normalizePhoneNumber,
@@ -15,7 +16,6 @@ import type {
 } from '../../../database/schema/index.js';
 import {
   EnquiriesResponseDto,
-  EnquiryClientDto,
   EnquiryItemDto,
   EnquiryVisaApplicationDto,
   EnquiryZohoFieldsDto,
@@ -41,7 +41,6 @@ import {
   sanitizeNumber,
 } from '../utils/enquiry-field-sanitizer.util.js';
 import { resolveInterestedServiceCascade } from '../utils/enquiry-service.util.js';
-import { normalizeEnquirySource } from '../utils/enquiry-source.util.js';
 
 @Injectable()
 export class EnquiriesService {
@@ -65,8 +64,8 @@ export class EnquiriesService {
 
     // 2. Extract batch identities
     const zohoIds: string[] = [];
-    const clientEmails: string[] = [];
-    const clientPhones: string[] = [];
+    const clientEmailsSet = new Set<string>();
+    const clientPhonesSet = new Set<string>();
     const userIdsSet = new Set<string>();
 
     for (const r of records) {
@@ -87,39 +86,49 @@ export class EnquiriesService {
 
       const email = normalizeEmail(r.Email, r.Secondary_Email);
       if (email) {
-        clientEmails.push(email);
+        clientEmailsSet.add(email);
       }
 
       const phone = normalizePhoneNumber(r.Phone, r.Mobile, r.Country_Code);
       if (phone) {
-        clientPhones.push(phone);
+        clientPhonesSet.add(phone);
       }
     }
 
-    // 3. Parallel Batch Secondary Lookups
-    const [userMap, visaAppMap, unifiedEntries] = await Promise.all([
+    // 3. Batch resolve Users and Visa Applications strictly by Zoho ID (_zoho_contact_id / _zoho_lead_id)
+    const [userMap, visaAppMap] = await Promise.all([
       this.enquiriesRepository.batchResolveUsers(Array.from(userIdsSet)),
-      this.enquiriesRepository.batchFindVisaApplications(zohoIds, clientEmails, query.type),
-      this.enquiriesRepository.batchFindUnifiedEntries(clientEmails, clientPhones),
+      this.enquiriesRepository.batchFindVisaApplications(zohoIds, query.type),
     ]);
 
-    // 4. For Contacts, batch fetch Spouse Skill Assessments connected to linked Visa Applications
-    let spouseAssessmentsMap = new Map<string, MigratedSpouseSkillAssessmentEntity[]>();
-    if (query.type === 'contacts' && visaAppMap.size > 0) {
-      const visaAppZohoIds = new Set<string>();
-      for (const appList of visaAppMap.values()) {
-        for (const app of appList) {
-          if (app.zoho_id) {
-            visaAppZohoIds.add(app.zoho_id);
-          }
+    // Enrich candidate emails/phones with Visa Application fallbacks before querying unified_entries
+    const visaAppZohoIds = new Set<string>();
+    for (const r of records) {
+      const linkedApps = r.zoho_id ? (visaAppMap.get(r.zoho_id) ?? []) : [];
+      if (linkedApps.length === 0) continue;
+
+      for (const app of linkedApps) {
+        if (query.type === 'contacts' && app.zoho_id) {
+          visaAppZohoIds.add(app.zoho_id);
         }
-      }
-      if (visaAppZohoIds.size > 0) {
-        spouseAssessmentsMap = await this.enquiriesRepository.batchFindSpouseSkillAssessments(
-          Array.from(visaAppZohoIds),
-        );
+        const vaEmail = normalizeEmail(app.Email, app.Secondary_Email);
+        if (vaEmail) clientEmailsSet.add(vaEmail);
+
+        const vaPhone = sanitizeAndNormalizePhone(app.Phone, r.Country_Code);
+        if (vaPhone) clientPhonesSet.add(vaPhone);
       }
     }
+
+    // 4. Parallel Batch Secondary Lookups for unified_entries and Spouse Skill Assessments
+    const [unifiedEntries, spouseAssessmentsMap] = await Promise.all([
+      this.enquiriesRepository.batchFindUnifiedEntries(
+        Array.from(clientEmailsSet),
+        Array.from(clientPhonesSet),
+      ),
+      query.type === 'contacts' && visaAppZohoIds.size > 0
+        ? this.enquiriesRepository.batchFindSpouseSkillAssessments(Array.from(visaAppZohoIds))
+        : Promise.resolve(new Map<string, MigratedSpouseSkillAssessmentEntity[]>()),
+    ]);
 
     // 5. Transform records into standardized EnquiryItemDto list
     const data = records.map(record =>
@@ -134,6 +143,50 @@ export class EnquiriesService {
     );
 
     return new EnquiriesResponseDto(data, total, page, limit);
+  }
+
+  /**
+   * Resolves email from the primary CRM record, falling back to linked Visa Applications.
+   */
+  private resolveEmailWithVisaFallback(
+    record: MigratedLeadEntity | MigratedContactEntity,
+    linkedVisaApps: MigratedVisaApplicationEntity[],
+  ): string | null {
+    const primary = normalizeEmail(record.Email, record.Secondary_Email);
+    if (primary) {
+      return primary;
+    }
+
+    for (const va of linkedVisaApps) {
+      const fallback = normalizeEmail(va.Email, va.Secondary_Email);
+      if (fallback) {
+        return fallback;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Resolves E.164 phone from the primary CRM record, falling back to linked Visa Applications.
+   */
+  private resolvePhoneWithVisaFallback(
+    record: MigratedLeadEntity | MigratedContactEntity,
+    linkedVisaApps: MigratedVisaApplicationEntity[],
+  ): string | null {
+    const primary = normalizePhoneNumber(record.Phone, record.Mobile, record.Country_Code);
+    if (primary) {
+      return primary;
+    }
+
+    for (const va of linkedVisaApps) {
+      const fallback = sanitizeAndNormalizePhone(va.Phone, record.Country_Code);
+      if (fallback) {
+        return fallback;
+      }
+    }
+
+    return null;
   }
 
   /**
@@ -182,36 +235,6 @@ export class EnquiriesService {
     });
 
     return candidates[0];
-  }
-
-  /**
-   * Collects all Visa Applications linked to a record (by zoho_id or email), deduplicated by zoho_id.
-   */
-  private collectLinkedVisaApps(
-    zohoId: string | undefined,
-    email: string | null,
-    visaAppMap: Map<string, MigratedVisaApplicationEntity[]>,
-  ): MigratedVisaApplicationEntity[] {
-    const byId = zohoId ? (visaAppMap.get(zohoId) ?? []) : [];
-    const byEmail = email ? (visaAppMap.get(email) ?? []) : [];
-
-    if (byId.length === 0) {
-      return byEmail;
-    }
-    if (byEmail.length === 0) {
-      return byId;
-    }
-
-    const seen = new Set<string>();
-    const combined: MigratedVisaApplicationEntity[] = [];
-    for (const app of [...byId, ...byEmail]) {
-      const key = app.zoho_id || String(app._id ?? '');
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        combined.push(app);
-      }
-    }
-    return combined;
   }
 
   /**
@@ -321,9 +344,14 @@ export class EnquiriesService {
     spouseAssessmentsMap: Map<string, MigratedSpouseSkillAssessmentEntity[]>,
     unifiedEntries: UnifiedEntry[],
   ): EnquiryItemDto {
-    const email = normalizeEmail(record.Email, record.Secondary_Email);
-    const phone = normalizePhoneNumber(record.Phone, record.Mobile, record.Country_Code);
-    const client = new EnquiryClientDto({ email, phone });
+    const names = extractNames(record.First_Name, record.Last_Name, record.Full_Name);
+
+    // Matching Visa Applications strictly by _zoho_contact_id or _zoho_lead_id (latest first)
+    const linkedVisaApps = record.zoho_id ? (visaAppMap.get(record.zoho_id) ?? []) : [];
+    const latestVisaApp = linkedVisaApps[0] ?? null;
+
+    const email = this.resolveEmailWithVisaFallback(record, linkedVisaApps);
+    const phone = this.resolvePhoneWithVisaFallback(record, linkedVisaApps);
 
     const rRec = record as unknown as Record<string, unknown>;
     const ownerObj = rRec['Owner'] as { id?: string; email?: string } | undefined;
@@ -347,10 +375,6 @@ export class EnquiriesService {
     const createdAt = normalizeZohoTimestamp(record.Created_Time);
     const updatedAt = normalizeZohoTimestamp(record.Modified_Time, record.Created_Time);
     const modifiedAt = normalizeZohoTimestamp(record.Modified_Time, record.Created_Time);
-
-    // Matching Visa Applications (latest first)
-    const linkedVisaApps = this.collectLinkedVisaApps(record.zoho_id, email, visaAppMap);
-    const latestVisaApp = linkedVisaApps[0] ?? null;
 
     // Matching Unified Entry
     const bestUnified = this.selectBestUnifiedEntry(
@@ -393,10 +417,6 @@ export class EnquiriesService {
             bestUnified?.interestedService,
           );
 
-    // Source & Source Details
-    const sourceDetails = sanitizeCrmString(record.Lead_Source);
-    const source = normalizeEnquirySource(record.Lead_Source);
-
     // Education & Spouse Education
     const education =
       sanitizeCrmString(rRec['education']) ??
@@ -414,7 +434,7 @@ export class EnquiriesService {
 
     // Common CRM Fields (Leads & Contacts)
     const commonFields = {
-      Lead_Source: sourceDetails,
+      Lead_Source: sanitizeCrmString(record.Lead_Source),
       Total_work_experience: sanitizeNumber(rRec['Total_work_experience']),
       work_experience: sanitizeNumber(rRec['work_experience']),
       work_overseas_experience: sanitizeNumber(rRec['work_overseas_experience']),
@@ -452,12 +472,13 @@ export class EnquiriesService {
     const basePayload = {
       externalId: record.zoho_id,
       externalType: (type === 'leads' ? 'Leads' : 'Contacts') as 'Leads' | 'Contacts',
-      client,
+      firstName: names.firstName,
+      lastName: names.lastName,
+      email,
+      phone,
       ownerEmail,
       zohoService,
       zohoCountry,
-      source,
-      sourceDetails,
       createdAt,
       updatedAt,
       createdById,

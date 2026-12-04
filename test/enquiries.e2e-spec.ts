@@ -354,15 +354,16 @@ describe('EnquiriesController (e2e)', () => {
       const [lead1, lead2] = response.body.data;
       expect(lead1.externalId).toBe('lead_001');
       expect(lead1.externalType).toBe('Leads');
-      expect(lead1.client).toEqual({
-        email: 'jane.doe@example.com',
-        phone: '+919876543210',
-      });
+      expect(lead1.firstName).toBe('Jane');
+      expect(lead1.lastName).toBe('Doe');
+      expect(lead1.email).toBe('jane.doe@example.com');
+      expect(lead1.phone).toBe('+919876543210');
       expect(lead1.ownerEmail).toBe('asha@worldvisa.in');
       expect(lead1.zohoCountry).toBe('Australia');
       expect(lead1.zohoService).toBe('permanent_residency');
-      expect(lead1.source).toBe('meta_ads');
-      expect(lead1.sourceDetails).toBe('Meta Ads');
+      expect(lead1.client).toBeUndefined();
+      expect(lead1.source).toBeUndefined();
+      expect(lead1.sourceDetails).toBeUndefined();
       expect(lead1.zohoFields.education).toBe('Masters Degree');
       expect(lead1.zohoFields.Lead_Status).toBe('Qualified');
       expect(lead1.zohoFields.Campaign_Name).toBe('AU PR Campaign');
@@ -395,13 +396,15 @@ describe('EnquiriesController (e2e)', () => {
       const contact = response.body.data[0];
       expect(contact.externalId).toBe('contact_001');
       expect(contact.externalType).toBe('Contacts');
-      expect(contact.client).toEqual({
-        email: 'john.smith@example.com',
-        phone: '+919876543212',
-      });
+      expect(contact.firstName).toBe('John');
+      expect(contact.lastName).toBe('Smith');
+      expect(contact.email).toBe('john.smith@example.com');
+      expect(contact.phone).toBe('+919876543212');
       expect(contact.zohoCountry).toBe('Canada');
       expect(contact.zohoService).toBe('permanent_residency');
-      expect(contact.source).toBe('website');
+      expect(contact.client).toBeUndefined();
+      expect(contact.source).toBeUndefined();
+      expect(contact.sourceDetails).toBeUndefined();
       expect(contact.zohoFields.Contact_Status).toBe('Registered');
       expect(contact.visaApplications).toEqual([
         {

@@ -15,7 +15,7 @@
 
 ### Purpose
 
-The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It exposes normalized top-level core/audit fields (`externalId`, `externalType`, `client`, `ownerEmail`, `zohoService`, `zohoCountry`, `source`, `sourceDetails`, `createdAt`, `updatedAt`, `createdById`, `createdByEmail`, `modifiedAt`, `modifiedById`), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside `zohoFields`, and—for Contacts—attaches top-level `visaApplications` with normalized `spouseSkillAssessments`.
+The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (`migrated_leads`) or Zoho CRM Contacts (`migrated_contacts`), selected via the required `type` parameter. It exposes normalized top-level core/audit fields (`externalId`, `externalType`, `firstName`, `lastName`, `email`, `phone`, `ownerEmail`, `zohoService`, `zohoCountry`, `createdAt`, `updatedAt`, `createdById`, `createdByEmail`, `modifiedAt`, `modifiedById`), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside `zohoFields`, and—for Contacts—attaches top-level `visaApplications` (linked strictly via `_zoho_contact_id`) with normalized `spouseSkillAssessments`.
 
 ### Supported Query Parameters
 
@@ -45,13 +45,13 @@ Direct mapping from MongoDB `migrated_leads` / `migrated_contacts` and related c
 | :------------------- | :-------------------------- | :------------------------------------------------------------ | :---------------------------------------------------------------------------------------------- |
 | `externalId`         | `string`                    | `zoho_id`                                                     | Direct 1:1 copy of Zoho Lead or Contact unique identifier.                                      |
 | `externalType`       | `'Leads' \| 'Contacts'`     | `query.type`                                                  | `'Leads'` when `type=leads`, `'Contacts'` when `type=contacts`.                                 |
-| `client.email`       | `string \| null`            | `Email`, `Secondary_Email`                                    | Normalized lowercase email address. Null if missing/unparseable.                                |
-| `client.phone`       | `string \| null`            | `Phone`, `Mobile`, `Country_Code`                             | E.164 formatted international phone number. Null if missing/unparseable.                        |
+| `firstName`          | `string`                    | `First_Name`, `Full_Name`                                     | Title-cased extracted first name via `extractNames` (`""` for mononyms or missing).             |
+| `lastName`           | `string`                    | `Last_Name`, `Full_Name`                                      | Title-cased extracted last name via `extractNames` (mononyms map here; `""` if missing).        |
+| `email`              | `string \| null`            | `Email`, `Secondary_Email`, linked Visa App `Email` / `Secondary_Email` | Normalized lowercase email with linked Visa Application fallback, or `null`.       |
+| `phone`              | `string \| null`            | `Phone`, `Mobile`, `Country_Code`, linked Visa App `Phone`    | E.164 international phone number with linked Visa Application fallback, or `null`.              |
 | `ownerEmail`         | `string \| null`            | `_zoho_owner_id` / `Owner.id` &rarr; `migrated_users.email`   | Resolved email of assigned Zoho CRM staff owner, or `Owner.email`, or `null`.                   |
 | `zohoService`        | `InterestedService \| null` | Multiple fields (see Section 3)                               | Normalized to one of 29 snake_case enums via prioritized cascade, or `null`.                    |
 | `zohoCountry`        | `string \| null`            | Multiple fields (see Section 3)                               | Sanitized target country via cascade across CRM, Visa Apps, and `unified_entries`, or `null`.   |
-| `source`             | `EnquirySource`             | `Lead_Source`                                                 | Normalized into 9 discrete enum channels (`google_ads`, `meta_ads`, etc.). Defaults to `'website'`. |
-| `sourceDetails`      | `string \| null`            | `Lead_Source`                                                 | Sanitized trimmed Zoho `Lead_Source` string, or `null`.                                         |
 | `createdAt`          | `string` (ISO 8601)         | `Created_Time`                                                | UTC ISO 8601 timestamp. Falls back to Unix Epoch if invalid/missing.                            |
 | `updatedAt`          | `string` (ISO 8601)         | `Modified_Time`, `Created_Time`                               | UTC ISO 8601 timestamp. Falls back to `Created_Time`, then Unix Epoch.                          |
 | `createdById`        | `string \| null`            | `_zoho_created_by_id`, `Created_By.id`                        | Cleaned Zoho user ID of record creator, or `null`.                                              |
@@ -97,7 +97,7 @@ All 28 fields are mapped with exact CRM field names and sanitized against Zoho p
 
 26 CRM fields inside `zohoFields` + top-level `visaApplications`:
 - `Contact_Status`, `Current_Designation`, `Current_Company_Name`, `Australian_skilled_employment_experience1`, `Outside_Australia_skilled_employment_experience`, `IELTS_Listening`, `IELTS_Reading`, `IELTS_Writing`, `IELTS_Speaking`, `TOEFL_Listening1`, `TOEFL_Reading1`, `TOEFL_Writing1`, `TOEFL_Speaking1`, `Complete_professional_year_in_Australia`, `Nauthi_Points`, `Credentialled_community_language`, `Suggested_ANZSCO`, `Suggest_ANZSCO` (sanitized array/string), `Arrange_Employement_Germany`, `Joint_Application_for_Germany`, `Provincial_or_territorial_nomination`, `Partner_skills_Aus`, `Spouse_Skill_Assessment`, `Spouse_s_Email` (normalized via `sanitizeEmail`), `Spouse_s_Phone` (E.164 normalized), `Spouse_Education1`.
-- `visaApplications`: Array of `{ zohoId, spouseSkillAssessments[] }` for every linked Visa Application (`_zoho_contact_id` or `Email`), where each spouse skill assessment maps `{ zohoId, name, relationship: 'Spouse', email, secondaryEmail, phone }`.
+- `visaApplications`: Array of `{ zohoId, spouseSkillAssessments[] }` for every linked Visa Application (`_zoho_contact_id` strictly; never matched by `Email`), where each spouse skill assessment maps `{ zohoId, name, relationship: 'Spouse', email, secondaryEmail, phone }`.
 
 ### E. Lead-Only Fields in `zohoFields` (`type=leads`)
 
@@ -108,9 +108,10 @@ All 28 fields are mapped with exact CRM field names and sanitized against Zoho p
 
 ## 3. Field Transformation Logic
 
-### 1. Client Contact Normalization
-- **Email Sanitization (`normalizeEmail`):** Cleans `record.Email`, falling back to `record.Secondary_Email`. Strips whitespace, converts to lowercase, and requires `@`. Returns `null` if missing or invalid.
-- **Phone Sanitization (`normalizePhoneNumber`):** Combines `Country_Code` with `Phone` or `Mobile` and formats into E.164. Returns `null` if missing or unparseable.
+### 1. Client Name, Email & Phone Normalization
+- **Name Extraction (`extractNames`):** Extracts `firstName` and `lastName` using `record.First_Name` and `record.Last_Name`, falling back to splitting `record.Full_Name` on whitespace (matching `ClientsService`; mononyms map to `lastName` with `firstName: ""`).
+- **Email Sanitization & Visa App Fallback:** Cleans `record.Email`, falling back to `record.Secondary_Email`. If still missing, falls back to linked Visa Application `Email` and `Secondary_Email` (ordered newest first). Strips whitespace, converts to lowercase, and requires `@`. Returns `null` if missing or invalid.
+- **Phone Sanitization & Visa App Fallback:** Combines `Country_Code` with `Phone` or `Mobile` via `normalizePhoneNumber()` to produce E.164 format. If missing/unparseable on the CRM record, falls back to sanitized linked Visa Application `Phone` (ordered newest first). Returns `null` if missing or unparseable.
 
 ### 2. Service Resolution Cascade (`resolveInterestedServiceCascade`)
 - **For Leads (`type=leads`):** `Service_Required1` &rarr; latest Visa App `Application_Stage` &rarr; latest Visa App `Selected_Visa_Type` &rarr; `bestUnified.interestedService`.
@@ -131,11 +132,8 @@ All 28 fields are mapped with exact CRM field names and sanitized against Zoho p
 - **Proximity Matching (`selectBestUnifiedEntry`):** Matches `unified_entries` by normalized `email` or `phone` and selects the entry minimizing `|entryTime - recordCreatedTime|` (using `zohoMetadata.addedTime` or `createdAt`).
 - **Primary-First Merge (`buildFlattenedAttribution`):** Evaluates sanitized CRM attribution fields first; if `null` (including after discarding placeholders like `'UniqueGCLID'`, `'fbclid'`, `'{{campign.id}}'`, or IPv4 strings), falls back to the corresponding `bestUnified.attribution` property.
 
-### 6. Acquisition Channel Classification (`normalizeEnquirySource`)
-Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `website`, `blog`, `pr_assessment`, `referral`, `walk_in`, `ivr`, `whatsapp`), defaulting to `'website'`.
-
-### 7. Visa Applications & Spouse Skill Assessments (`Contacts` Only)
-1. Queries all `migrated_visa_applications` matching `_zoho_contact_id` or `Email` (deduplicated by `zoho_id`, sorted newest first).
+### 6. Visa Applications & Spouse Skill Assessments (`Contacts` Only)
+1. Queries `migrated_visa_applications` strictly by `_zoho_contact_id` (when `type=contacts`) or `_zoho_lead_id` (when `type=leads`), sorted newest first. Email is never used to match visa applications so distinct CRM records sharing an email cannot leak visa applications across records.
 2. Batch-queries `migrated_spouse_skill_assessments` by `_zoho_visa_application_id` for all linked visa applications on the page.
 3. **Spouse Email Deduplication (`resolveSpouseEmails`):** Normalizes `Email` and `Secondary_Email` via `sanitizeEmail()`. If both exist and match, outputs `email` only and sets `secondaryEmail: null`. If both exist and differ, outputs both. If only one exists, outputs that field and sets the other to `null`.
 4. **Spouse Phone Normalization (`sanitizeAndNormalizePhone`):** Rejects placeholder/all-zero strings before formatting to E.164 via `normalizePhoneNumber()`.
@@ -151,10 +149,6 @@ Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `web
 | `'leads'`    | `'Leads'`      | `migrated_leads`          | Prospective visa leads prior to qualification/conversion.         |
 | `'contacts'` | `'Contacts'`   | `migrated_contacts`       | Qualified clients, consultation prospects, and active applicants. |
 
-### Standardized Enquiry Sources (`EnquirySource`)
-
-`google_ads`, `meta_ads`, `website`, `blog`, `pr_assessment`, `referral`, `walk_in`, `ivr`, `whatsapp`.
-
 ### Standardized Interested Services (`InterestedService` — 29 Enums)
 
 `permanent_residency`, `work_permit`, `visit_visa`, `job_seeker_visa`, `germany_opportunity_card`, `national_innovation_visa`, `business_visitor_visa`, `australia_partner_visa`, `dependent_spouse`, `student_visa`, `australian_student_visa`, `australia_parent_visa`, `parent_visa_australia_sc804`, `parent_visa_rrv`, `australia_child_visa`, `australia_rrv`, `australia_work_holiday_visa`, `australia_pr_stage_2`, `intra_office`, `partner_of_student_work_visa`, `sc_403_visa_application`, `skill_assessment`, `temporary_dependent_visa`, `uk_global_talent_visa`, `university_admission`, `college_admission`, `super_visa`, `germany_family_reunion_visa`, `investor_migration`.
@@ -165,7 +159,8 @@ Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `web
 
 | Field / Group                                     | Condition                                              | Resolution / Fallback                                             |
 | :------------------------------------------------ | :----------------------------------------------------- | :---------------------------------------------------------------- |
-| `client.email` / `client.phone`                   | Missing, invalid, or unparseable                       | `null`                                                            |
+| `firstName` / `lastName`                          | Missing or single-token `Full_Name`                    | `extractNames()` &rarr; mononyms map to `lastName`, `""` fallback |
+| `email` / `phone`                                 | Missing, invalid, or unparseable on CRM record         | Falls back to linked Visa Application `Email` / `Secondary_Email` / `Phone` &rarr; `null` |
 | `ownerEmail` / `createdByEmail`                   | User ID missing or not in `migrated_users`             | Falls back to embedded `Owner.email` / `Created_By.email` &rarr; `null` |
 | `zohoService` / `zohoCountry`                     | Missing or invalid on CRM record                       | Cascade to latest Visa App &rarr; `unified_entries` &rarr; `null` |
 | `education`                                       | Missing or sentinel (`-None-`, `N/A`)                  | `unified_entries.highestQualification` &rarr; `null`              |
@@ -185,7 +180,7 @@ Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `web
 2. **`facebookadvertmanager__Facebook_Ad` Lookup Object Handling:** Stored in MongoDB as `{ name: string }` objects rather than plain strings; `extractFacebookAdName()` extracts `.name` (or `.id`) before falling back to `unified_entries.attribution.adName`.
 3. **Dirty CRM Placeholder Filtering:** Live CRM data contains placeholder tokens such as `XXX`, `xxxxxx`, `000000000`, `UniqueGCLID`, `fbclid`, `Error fetching IP`, IP addresses in `FBCLID`, and unexpanded `{{campign.id}}` template variables. Dedicated sanitizers strip these prior to fallback evaluation.
 4. **Spouse Skill Assessment Email Deduplication:** Normalizes both `Email` and `Secondary_Email`, collapsing duplicates into `email` with `secondaryEmail: null`, while preserving distinct emails.
-5. **Visa Application Deduplication:** Contacts matching a `MigratedVisaApplication` via both `_zoho_contact_id` and `Email` are deduplicated by `zoho_id`.
+5. **Strict ID-Based Visa Application Linking & Contact Fallback:** `MigratedVisaApplication` records are matched exclusively via `_zoho_contact_id` (or `_zoho_lead_id` for leads), never by `Email`. When an enquiry record has missing `email` or `phone`, linked visa application `Email`, `Secondary_Email`, and `Phone` fields supply the fallback values.
 
 ---
 
@@ -196,11 +191,6 @@ Maps raw `Lead_Source` into 9 standardized enums (`google_ads`, `meta_ads`, `web
 ```typescript
 export type EnquiryType = 'leads' | 'contacts';
 export type EnquiryExternalType = 'Leads' | 'Contacts';
-
-export interface EnquiryClientDto {
-  email: string | null;
-  phone: string | null;
-}
 
 export interface SpouseSkillAssessmentDto {
   zohoId: string;
@@ -327,12 +317,13 @@ export interface EnquiryZohoFieldsDto {
 export interface EnquiryItemDto {
   externalId: string;
   externalType: EnquiryExternalType;
-  client: EnquiryClientDto;
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  phone: string | null;
   ownerEmail: string | null;
   zohoService: InterestedService | null;
   zohoCountry: string | null;
-  source: EnquirySource;
-  sourceDetails: string | null;
   createdAt: string;
   updatedAt: string;
   createdById: string | null;
@@ -352,15 +343,13 @@ export interface EnquiryItemDto {
     {
       "externalId": "164193000000192070",
       "externalType": "Contacts",
-      "client": {
-        "email": "priya.sharma@example.com",
-        "phone": "+919876543210"
-      },
+      "firstName": "Priya",
+      "lastName": "Sharma",
+      "email": "priya.sharma@example.com",
+      "phone": "+919876543210",
       "ownerEmail": "asha@worldvisa.in",
       "zohoService": "permanent_residency",
       "zohoCountry": "Australia",
-      "source": "meta_ads",
-      "sourceDetails": "Facebook Ads",
       "createdAt": "2024-03-01T09:00:00.000Z",
       "updatedAt": "2024-03-05T14:30:00.000Z",
       "createdById": "164193000000028001",

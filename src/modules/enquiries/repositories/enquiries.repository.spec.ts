@@ -120,13 +120,13 @@ describe('EnquiriesRepository', () => {
   });
 
   describe('batchFindVisaApplications', () => {
-    it('should return empty map when zohoIds and emails are empty', async () => {
-      const result = await repository.batchFindVisaApplications([], [], 'contacts');
+    it('should return empty map when zohoIds is empty', async () => {
+      const result = await repository.batchFindVisaApplications([], 'contacts');
       expect(result.size).toBe(0);
       expect(mockVisaAppModel.find).not.toHaveBeenCalled();
     });
 
-    it('should resolve all visa applications by contact ID and email', async () => {
+    it('should resolve all visa applications strictly by _zoho_contact_id for contacts', async () => {
       mockVisaAppModel.find.mockReturnValue({
         select: vi.fn().mockReturnValue({
           sort: vi.fn().mockReturnValue({
@@ -150,14 +150,36 @@ describe('EnquiriesRepository', () => {
         }),
       });
 
-      const result = await repository.batchFindVisaApplications(
-        ['contact_1'],
-        ['contact@example.com'],
-        'contacts',
-      );
-      expect(result.size).toBe(2);
+      const result = await repository.batchFindVisaApplications(['contact_1'], 'contacts');
+      expect(mockVisaAppModel.find).toHaveBeenCalledWith({
+        _zoho_contact_id: { $in: ['contact_1'] },
+      });
+      expect(result.size).toBe(1);
       expect(result.get('contact_1')?.map(v => v.zoho_id)).toEqual(['va_2', 'va_1']);
-      expect(result.get('contact@example.com')?.map(v => v.zoho_id)).toEqual(['va_2', 'va_1']);
+    });
+
+    it('should resolve visa applications strictly by _zoho_lead_id for leads', async () => {
+      mockVisaAppModel.find.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          sort: vi.fn().mockReturnValue({
+            lean: vi.fn().mockReturnValue({
+              exec: vi.fn().mockResolvedValue([
+                {
+                  zoho_id: 'va_lead_1',
+                  _zoho_lead_id: 'lead_1',
+                  Qualified_Country: 'Germany',
+                },
+              ]),
+            }),
+          }),
+        }),
+      });
+
+      const result = await repository.batchFindVisaApplications(['lead_1'], 'leads');
+      expect(mockVisaAppModel.find).toHaveBeenCalledWith({
+        _zoho_lead_id: { $in: ['lead_1'] },
+      });
+      expect(result.get('lead_1')?.map(v => v.zoho_id)).toEqual(['va_lead_1']);
     });
   });
 

@@ -22,7 +22,6 @@ export interface IEnquiriesRepository {
   batchResolveUsers(zohoUserIds: string[]): Promise<Map<string, UserEmailName>>;
   batchFindVisaApplications(
     zohoIds: string[],
-    emails: string[],
     type: 'leads' | 'contacts',
   ): Promise<Map<string, MigratedVisaApplicationEntity[]>>;
   batchFindSpouseSkillAssessments(

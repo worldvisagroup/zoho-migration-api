@@ -51,6 +51,8 @@ describe('EnquiriesService', () => {
       const createdDate = new Date('2024-03-01T10:00:00.000Z');
       const mockLead: MigratedLeadEntity = {
         zoho_id: 'lead_100',
+        First_Name: 'Jane',
+        Last_Name: 'Doe',
         Email: 'jane@example.com',
         Phone: '9876543210',
         Country_Code: 'IN',
@@ -118,15 +120,16 @@ describe('EnquiriesService', () => {
       const enquiry = result.data[0];
       expect(enquiry.externalId).toBe('lead_100');
       expect(enquiry.externalType).toBe('Leads');
-      expect(enquiry.client).toEqual({
-        email: 'jane@example.com',
-        phone: '+919876543210',
-      });
+      expect(enquiry.firstName).toBe('Jane');
+      expect(enquiry.lastName).toBe('Doe');
+      expect(enquiry.email).toBe('jane@example.com');
+      expect(enquiry.phone).toBe('+919876543210');
       expect(enquiry.ownerEmail).toBe('asha@example.com');
       expect(enquiry.zohoCountry).toBe('Australia');
       expect(enquiry.zohoService).toBe('permanent_residency');
-      expect(enquiry.source).toBe('meta_ads');
-      expect(enquiry.sourceDetails).toBe('Meta Ads');
+      expect(enquiry).not.toHaveProperty('client');
+      expect(enquiry).not.toHaveProperty('source');
+      expect(enquiry).not.toHaveProperty('sourceDetails');
       expect(enquiry.zohoFields.Lead_Source).toBe('Meta Ads');
       expect(enquiry.zohoFields.education).toBe('Masters Degree');
       expect(enquiry.zohoFields.spouse_education).toBe('Bachelor Degree');
@@ -161,6 +164,7 @@ describe('EnquiriesService', () => {
     it('should transform contact enquiries with contact fields, visaApplications, and spouseSkillAssessments', async () => {
       const mockContact: MigratedContactEntity = {
         zoho_id: 'contact_200',
+        Full_Name: 'Alex Johnson',
         Email: 'alex@example.com',
         Phone: '9876543211',
         Country_Code: 'IN',
@@ -223,9 +227,19 @@ describe('EnquiriesService', () => {
       const enquiry = result.data[0];
       expect(enquiry.externalId).toBe('contact_200');
       expect(enquiry.externalType).toBe('Contacts');
+      expect(enquiry.firstName).toBe('Alex');
+      expect(enquiry.lastName).toBe('Johnson');
+      expect(enquiry.email).toBe('alex@example.com');
+      expect(enquiry.phone).toBe('+919876543211');
       expect(enquiry.zohoCountry).toBe('Canada');
       expect(enquiry.zohoService).toBe('permanent_residency');
-      expect(enquiry.source).toBe('google_ads');
+      expect(enquiry).not.toHaveProperty('client');
+      expect(enquiry).not.toHaveProperty('source');
+      expect(enquiry).not.toHaveProperty('sourceDetails');
+      expect(mockRepository.batchFindVisaApplications).toHaveBeenCalledWith(
+        ['contact_200'],
+        EnquiryType.CONTACTS,
+      );
       expect(enquiry.zohoFields.Contact_Status).toBe('Registered');
       expect(enquiry.zohoFields.Current_Designation).toBe('Software Engineer');
       expect(enquiry.zohoFields.spouse_education).toBe('Bachelor Degree');
@@ -307,8 +321,53 @@ describe('EnquiriesService', () => {
       mockRepository.batchFindUnifiedEntries.mockResolvedValue([]);
 
       const result = await service.getEnquiries({ type: EnquiryType.LEADS });
-      expect(result.data[0].client.phone).toBeNull();
-      expect(result.data[0].client.email).toBeNull();
+      expect(result.data[0].firstName).toBe('');
+      expect(result.data[0].lastName).toBe('');
+      expect(result.data[0].phone).toBeNull();
+      expect(result.data[0].email).toBeNull();
+    });
+
+    it('should fall back to linked visa application Email/Secondary_Email and Phone when missing on enquiry', async () => {
+      const mockContact: MigratedContactEntity = {
+        zoho_id: 'contact_fallback',
+        Full_Name: 'Priya Nair',
+        Email: null,
+        Phone: null,
+        Mobile: null,
+        Country_Code: 'IN',
+        Created_Time: new Date('2024-04-01T10:00:00.000Z'),
+        Modified_Time: new Date('2024-04-01T10:00:00.000Z'),
+      };
+
+      const mockVisaApp: MigratedVisaApplicationEntity = {
+        _id: 'va_fallback',
+        zoho_id: 'va_zoho_fallback',
+        _zoho_contact_id: 'contact_fallback',
+        Email: null,
+        Secondary_Email: 'Priya.Nair@Example.com',
+        Phone: '9876500001',
+      };
+
+      mockRepository.findEnquiries.mockResolvedValue({ records: [mockContact], total: 1 });
+      mockRepository.batchResolveUsers.mockResolvedValue(new Map());
+      mockRepository.batchFindVisaApplications.mockResolvedValue(
+        new Map([['contact_fallback', [mockVisaApp]]]),
+      );
+      mockRepository.batchFindSpouseSkillAssessments.mockResolvedValue(new Map());
+      mockRepository.batchFindUnifiedEntries.mockResolvedValue([]);
+
+      const result = await service.getEnquiries({ type: EnquiryType.CONTACTS });
+
+      expect(result.data).toHaveLength(1);
+      const enquiry = result.data[0];
+      expect(enquiry.firstName).toBe('Priya');
+      expect(enquiry.lastName).toBe('Nair');
+      expect(enquiry.email).toBe('priya.nair@example.com');
+      expect(enquiry.phone).toBe('+919876500001');
+      expect(mockRepository.batchFindUnifiedEntries).toHaveBeenCalledWith(
+        ['priya.nair@example.com'],
+        ['+919876500001'],
+      );
     });
   });
 });

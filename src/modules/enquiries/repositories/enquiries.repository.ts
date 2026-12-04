@@ -133,38 +133,32 @@ export class EnquiriesRepository implements IEnquiriesRepository {
   }
 
   /**
-   * Batch finds all related Visa Applications sorted latest first, grouped by contact ID and email.
+   * Batch finds all related Visa Applications sorted latest first, grouped strictly by _zoho_contact_id or _zoho_lead_id.
    */
   async batchFindVisaApplications(
     zohoIds: string[],
-    emails: string[],
     type: 'leads' | 'contacts',
   ): Promise<Map<string, MigratedVisaApplicationEntity[]>> {
-    const conditions: Record<string, unknown>[] = [];
-
-    if (type === 'contacts' && zohoIds.length > 0) {
-      conditions.push({ _zoho_contact_id: { $in: zohoIds } });
-    }
-
-    const cleanEmails = [...new Set(emails.filter(Boolean).map(e => e.toLowerCase().trim()))];
-    if (cleanEmails.length > 0) {
-      conditions.push({ Email: { $in: cleanEmails } });
-    }
-
-    if (conditions.length === 0) {
+    const uniqueIds = [...new Set(zohoIds.filter(Boolean))];
+    if (uniqueIds.length === 0) {
       return new Map();
     }
 
+    const filterKey = type === 'contacts' ? '_zoho_contact_id' : '_zoho_lead_id';
+
     const visaApps = await this.visaAppModel
-      .find({ $or: conditions })
+      .find({ [filterKey]: { $in: uniqueIds } })
       .select({
         zoho_id: 1,
         Name: 1,
         Email: 1,
+        Secondary_Email: 1,
+        Phone: 1,
         Qualified_Country: 1,
         Application_Stage: 1,
         Selected_Visa_Type: 1,
         _zoho_contact_id: 1,
+        _zoho_lead_id: 1,
         Created_Time: 1,
       })
       .sort({ Created_Time: -1 })
@@ -172,20 +166,19 @@ export class EnquiriesRepository implements IEnquiriesRepository {
       .exec();
 
     const visaMap = new Map<string, MigratedVisaApplicationEntity[]>();
-    const appendUnique = (key: string, app: MigratedVisaApplicationEntity) => {
-      const list = visaMap.get(key) ?? [];
-      if (!list.some(existing => existing.zoho_id && existing.zoho_id === app.zoho_id)) {
-        list.push(app);
-        visaMap.set(key, list);
-      }
-    };
-
     for (const v of visaApps) {
-      if (v._zoho_contact_id) {
-        appendUnique(v._zoho_contact_id, v);
-      }
-      if (v.Email) {
-        appendUnique(v.Email.toLowerCase().trim(), v);
+      const r = v as unknown as Record<string, unknown>;
+      const key =
+        type === 'contacts'
+          ? (v._zoho_contact_id as string | undefined)
+          : (r['_zoho_lead_id'] as string | undefined);
+
+      if (key) {
+        const list = visaMap.get(key) ?? [];
+        if (!list.some(existing => existing.zoho_id && existing.zoho_id === v.zoho_id)) {
+          list.push(v);
+          visaMap.set(key, list);
+        }
       }
     }
 

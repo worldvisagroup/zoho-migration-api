@@ -65,7 +65,7 @@ export default function EnquiriesApiDocPage() {
           </div>
 
           <p className="text-xs text-slate-300 leading-relaxed">
-            The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (<code className="text-sky-300 font-mono">migrated_leads</code>) or Zoho CRM Contacts (<code className="text-sky-300 font-mono">migrated_contacts</code>), selected via the mandatory <code className="text-sky-300 font-mono">type</code> query parameter. It exposes normalized top-level core/audit fields (<code className="text-sky-300 font-mono">externalId</code>, <code className="text-sky-300 font-mono">externalType</code>, <code className="text-sky-300 font-mono">client</code>, <code className="text-sky-300 font-mono">ownerEmail</code>, <code className="text-sky-300 font-mono">zohoService</code>, <code className="text-sky-300 font-mono">zohoCountry</code>, <code className="text-sky-300 font-mono">source</code>, <code className="text-sky-300 font-mono">sourceDetails</code>, <code className="text-sky-300 font-mono">createdAt</code>, <code className="text-sky-300 font-mono">updatedAt</code>, <code className="text-sky-300 font-mono">createdById</code>, <code className="text-sky-300 font-mono">createdByEmail</code>, <code className="text-sky-300 font-mono">modifiedAt</code>, <code className="text-sky-300 font-mono">modifiedById</code>), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside <code className="text-sky-300 font-mono">zohoFields</code>, and—for Contacts—attaches top-level <code className="text-sky-300 font-mono">visaApplications</code> with normalized <code className="text-sky-300 font-mono">spouseSkillAssessments</code>.
+            The Enquiries API extracts unified sales and immigration prospect records from either Zoho CRM Leads (<code className="text-sky-300 font-mono">migrated_leads</code>) or Zoho CRM Contacts (<code className="text-sky-300 font-mono">migrated_contacts</code>), selected via the mandatory <code className="text-sky-300 font-mono">type</code> query parameter. It exposes normalized top-level core/audit fields (<code className="text-sky-300 font-mono">externalId</code>, <code className="text-sky-300 font-mono">externalType</code>, <code className="text-sky-300 font-mono">firstName</code>, <code className="text-sky-300 font-mono">lastName</code>, <code className="text-sky-300 font-mono">email</code>, <code className="text-sky-300 font-mono">phone</code>, <code className="text-sky-300 font-mono">ownerEmail</code>, <code className="text-sky-300 font-mono">zohoService</code>, <code className="text-sky-300 font-mono">zohoCountry</code>, <code className="text-sky-300 font-mono">createdAt</code>, <code className="text-sky-300 font-mono">updatedAt</code>, <code className="text-sky-300 font-mono">createdById</code>, <code className="text-sky-300 font-mono">createdByEmail</code>, <code className="text-sky-300 font-mono">modifiedAt</code>, <code className="text-sky-300 font-mono">modifiedById</code>), nests all mapped education, CRM profile/assessment, and campaign attribution fields inside <code className="text-sky-300 font-mono">zohoFields</code>, and—for Contacts—attaches top-level <code className="text-sky-300 font-mono">visaApplications</code> (linked strictly via <code className="text-sky-300 font-mono">_zoho_contact_id</code>) with normalized <code className="text-sky-300 font-mono">spouseSkillAssessments</code>.
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0c1322]">
@@ -206,11 +206,18 @@ export default function EnquiriesApiDocPage() {
                   <td className="px-4 py-2.5">Derived from query parameter (<code className="text-slate-200">&apos;Leads&apos;</code> or <code className="text-slate-200">&apos;Contacts&apos;</code>).</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">client.email / phone</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-400">EnquiryClientDto</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-300">Email, Secondary_Email, Phone, Mobile, Country_Code</td>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">firstName / lastName</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-400">string</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-300">First_Name, Last_Name, Full_Name</td>
                   <td className="px-4 py-2.5">Both</td>
-                  <td className="px-4 py-2.5">Normalized lowercase email and E.164 international phone number, or <code className="text-slate-400">null</code>.</td>
+                  <td className="px-4 py-2.5">Title-cased extracted names via <code className="text-slate-300">extractNames()</code> (mononyms map to <code className="text-slate-300">lastName</code>).</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">email / phone</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-400">string | null</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-300">Email, Secondary_Email, Phone, Mobile, Country_Code, Visa App</td>
+                  <td className="px-4 py-2.5">Both</td>
+                  <td className="px-4 py-2.5">Normalized lowercase email &amp; E.164 phone at top level, with fallback to linked Visa Applications, or <code className="text-slate-400">null</code>.</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">ownerEmail</td>
@@ -232,13 +239,6 @@ export default function EnquiriesApiDocPage() {
                   <td className="px-4 py-2.5 font-mono text-slate-300">country_addressed / finalised / Visa Apps / Unified</td>
                   <td className="px-4 py-2.5">Both</td>
                   <td className="px-4 py-2.5">Sanitized target country via cascade across CRM, Visa Apps, and <code className="text-slate-300">unified_entries</code>.</td>
-                </tr>
-                <tr>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">source / sourceDetails</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-400">EnquirySource / string | null</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-300">Lead_Source</td>
-                  <td className="px-4 py-2.5">Both</td>
-                  <td className="px-4 py-2.5">9 normalized channels (default <code className="text-amber-300">&apos;website&apos;</code>) plus sanitized raw <code className="text-slate-300">Lead_Source</code>.</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">zohoFields.education</td>
@@ -317,7 +317,8 @@ export default function EnquiriesApiDocPage() {
                 1. Client &amp; Spouse Identity Normalization
               </h3>
               <ul className="list-disc list-inside text-xs text-slate-300 space-y-1 pl-1">
-                <li><strong className="text-white">Client Email &amp; Phone:</strong> Uses <code className="text-slate-200">normalizeEmail(Email, Secondary_Email)</code> and <code className="text-slate-200">normalizePhoneNumber(Phone, Mobile, Country_Code)</code>.</li>
+                <li><strong className="text-white">Client Name Extraction:</strong> Extracts <code className="text-slate-200">firstName</code> and <code className="text-slate-200">lastName</code> using <code className="text-slate-200">extractNames(First_Name, Last_Name, Full_Name)</code> (identical to <code className="text-slate-200">ClientsService</code>).</li>
+                <li><strong className="text-white">Top-Level Email &amp; Phone + Visa Fallback:</strong> Uses <code className="text-slate-200">normalizeEmail(Email, Secondary_Email)</code> and <code className="text-slate-200">normalizePhoneNumber(Phone, Mobile, Country_Code)</code>; if missing on the CRM record, falls back to linked Visa Application <code className="text-slate-200">Email</code>, <code className="text-slate-200">Secondary_Email</code>, and <code className="text-slate-200">Phone</code>.</li>
                 <li><strong className="text-white">Spouse Contacts &amp; DOB:</strong> Normalizes <code className="text-slate-200">Spouse_s_DOB</code> via <code className="text-slate-200">normalizeDob()</code>, <code className="text-slate-200">Spouse_s_Email</code> via <code className="text-slate-200">sanitizeEmail()</code>, and <code className="text-slate-200">Spouse_s_Mobile_Number</code> / <code className="text-slate-200">Spouse_s_Phone</code> via <code className="text-slate-200">sanitizeAndNormalizePhone()</code> (rejecting <code className="text-slate-300">000000000</code>, <code className="text-slate-300">xxxxxx</code>, and <code className="text-slate-300">NA</code>).</li>
               </ul>
             </div>
@@ -366,7 +367,7 @@ export default function EnquiriesApiDocPage() {
                 4. Visa Applications &amp; Spouse Skill Assessments (Contacts Only)
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                For <code className="text-sky-300 font-mono">type=contacts</code>, all matching <code className="text-slate-200">migrated_visa_applications</code> (by <code className="text-slate-200">_zoho_contact_id</code> or <code className="text-slate-200">Email</code>, deduplicated by <code className="text-slate-200">zoho_id</code>) are returned in <code className="text-sky-300 font-mono">visaApplications</code>, joined with <code className="text-slate-200">migrated_spouse_skill_assessments</code> via <code className="text-slate-200">_zoho_visa_application_id</code>. Both <code className="text-slate-200">Email</code> and <code className="text-slate-200">Secondary_Email</code> are normalized via <code className="text-slate-200">sanitizeEmail()</code> and collapsed when identical; <code className="text-slate-200">Phone</code> is normalized to E.164.
+                For <code className="text-sky-300 font-mono">type=contacts</code>, all matching <code className="text-slate-200">migrated_visa_applications</code> (matched strictly via <code className="text-slate-200">_zoho_contact_id</code>; never via <code className="text-slate-200">Email</code>) are returned in <code className="text-sky-300 font-mono">visaApplications</code>, joined with <code className="text-slate-200">migrated_spouse_skill_assessments</code> via <code className="text-slate-200">_zoho_visa_application_id</code>. Both <code className="text-slate-200">Email</code> and <code className="text-slate-200">Secondary_Email</code> are normalized via <code className="text-slate-200">sanitizeEmail()</code> and collapsed when identical; <code className="text-slate-200">Phone</code> is normalized to E.164.
               </p>
             </div>
           </div>
@@ -379,18 +380,6 @@ export default function EnquiriesApiDocPage() {
               4
             </span>
             <h2 className="text-xl font-bold text-white tracking-tight">Zoho Enums &amp; Values</h2>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-1 font-mono text-xs">
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">google_ads</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">meta_ads</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">website</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">blog</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">pr_assessment</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">referral</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">walk_in</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">ivr</div>
-            <div className="rounded bg-slate-950/80 px-2 py-1.5 border border-slate-800 text-sky-300">whatsapp</div>
           </div>
 
           <p className="text-xs text-slate-400">
@@ -417,6 +406,11 @@ export default function EnquiriesApiDocPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-slate-300">
+                <tr>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">email / phone</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-400">Missing or unparseable on CRM record</td>
+                  <td className="px-4 py-2.5">Falls back to linked Visa App <code className="text-slate-300">Email</code> / <code className="text-slate-300">Secondary_Email</code> / <code className="text-slate-300">Phone</code> &rarr; <code className="text-slate-400">null</code></td>
+                </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-300">education</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">-None-, N/A, NA, empty</td>
@@ -515,11 +509,6 @@ export default function EnquiriesApiDocPage() {
                 language="typescript"
                 code={`export type EnquiryType = 'leads' | 'contacts';
 export type EnquiryExternalType = 'Leads' | 'Contacts';
-
-export interface EnquiryClientDto {
-  email: string | null;
-  phone: string | null;
-}
 
 export interface SpouseSkillAssessmentDto {
   zohoId: string;
@@ -646,12 +635,13 @@ export interface EnquiryZohoFieldsDto {
 export interface EnquiryItemDto {
   externalId: string;
   externalType: EnquiryExternalType;
-  client: EnquiryClientDto;
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  phone: string | null;
   ownerEmail: string | null;
   zohoService: InterestedService | null;
   zohoCountry: string | null;
-  source: EnquirySource;
-  sourceDetails: string | null;
   createdAt: string;
   updatedAt: string;
   createdById: string | null;
@@ -681,15 +671,13 @@ export interface EnquiriesResponseDto {
     {
       "externalId": "164193000000192070",
       "externalType": "Contacts",
-      "client": {
-        "email": "priya.sharma@example.com",
-        "phone": "+919876543210"
-      },
+      "firstName": "Priya",
+      "lastName": "Sharma",
+      "email": "priya.sharma@example.com",
+      "phone": "+919876543210",
       "ownerEmail": "asha@worldvisa.in",
       "zohoService": "permanent_residency",
       "zohoCountry": "Australia",
-      "source": "meta_ads",
-      "sourceDetails": "Facebook Ads",
       "createdAt": "2024-03-01T09:00:00.000Z",
       "updatedAt": "2024-03-05T14:30:00.000Z",
       "createdById": "164193000000028001",

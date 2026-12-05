@@ -101,6 +101,18 @@ describe('ClientsController (e2e)', () => {
     }),
   };
 
+  const mockVisaApplicationModel = {
+    find: vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          lean: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue([]),
+          }),
+        }),
+      }),
+    }),
+  };
+
   const mockUserModel = {
     find: vi.fn().mockReturnValue({
       sort: vi.fn().mockReturnValue({
@@ -164,7 +176,7 @@ describe('ClientsController (e2e)', () => {
       .overrideProvider(getModelToken('MigratedDeal'))
       .useValue(mockNoteModel)
       .overrideProvider(getModelToken('MigratedVisaApplication'))
-      .useValue(mockNoteModel)
+      .useValue(mockVisaApplicationModel)
       .overrideProvider(getModelToken('MigratedSpouseSkillAssessment'))
       .useValue(mockNoteModel)
       .overrideProvider(getModelToken('MigratedAttachment'))
@@ -346,6 +358,62 @@ describe('ClientsController (e2e)', () => {
           expect.stringContaining('updatedSince must be a valid ISO 8601 date string'),
         ]),
       );
+    });
+
+    it('should fall back to linked Visa Application Email and Phone when missing on contact', async () => {
+      mockContactModel.find.mockReturnValueOnce({
+        sort: vi.fn().mockReturnValue({
+          skip: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({
+              lean: vi.fn().mockReturnValue({
+                exec: vi.fn().mockResolvedValue([
+                  {
+                    zoho_id: 'contact_va_e2e',
+                    First_Name: 'Meera',
+                    Last_Name: 'Iyer',
+                    Email: null,
+                    Phone: null,
+                    Mobile: null,
+                    Country_Code: 'IN',
+                    Created_Time: new Date('2024-05-01T10:00:00Z'),
+                    Modified_Time: new Date('2024-05-02T10:00:00Z'),
+                  },
+                ]),
+              }),
+            }),
+          }),
+        }),
+      });
+      mockContactModel.countDocuments.mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(1),
+      });
+      mockVisaApplicationModel.find.mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          sort: vi.fn().mockReturnValue({
+            lean: vi.fn().mockReturnValue({
+              exec: vi.fn().mockResolvedValue([
+                {
+                  zoho_id: 'va_e2e_1',
+                  _zoho_contact_id: 'contact_va_e2e',
+                  Email: 'meera.iyer@example.com',
+                  Phone: '9876543218',
+                },
+              ]),
+            }),
+          }),
+        }),
+      });
+
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/clients?page=1&limit=200&type=contacts')
+        .set('x-api-key', apiKey)
+        .expect(200);
+
+      expect(res.body.data).toHaveLength(1);
+      expect(res.body.data[0].externalId).toBe('contact_va_e2e');
+      expect(res.body.data[0].email).toBe('meera.iyer@example.com');
+      expect(res.body.data[0].phone).toBe('+919876543218');
+      expect(res.body.data[0].secondaryPhone).toBeNull();
     });
   });
 });

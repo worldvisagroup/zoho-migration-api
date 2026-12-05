@@ -1,55 +1,14 @@
-import { normalizePhoneNumber, sanitizeEmail } from '../../../common/utils/index.js';
+import {
+  sanitizeAndNormalizePhone,
+  sanitizeCrmString,
+  sanitizeEmail,
+  type SanitizeCrmStringOptions,
+} from '../../../common/utils/index.js';
 
-const PLACEHOLDER_STRINGS = new Set([
-  '',
-  '-none-',
-  'null',
-  'undefined',
-  'n/a',
-  'na',
-  'not_applicable',
-  '-',
-  '--',
-  '.',
-  '..',
-  '...',
-  'nil',
-  'none',
-]);
+export { sanitizeAndNormalizePhone, sanitizeCrmString, type SanitizeCrmStringOptions };
 
-const REPEATED_X_PATTERN = /^x{2,}$/i;
 const TEMPLATE_VAR_PATTERN = /^\{\{.*\}\}$/;
 const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-
-export interface SanitizeCrmStringOptions {
-  rejectZero?: boolean;
-}
-
-/**
- * Sanitizes raw Zoho string values by trimming whitespace and discarding known
- * sentinel or placeholder strings (e.g. '-None-', 'N/A', 'NA', '-', '.', 'xxx').
- */
-export function sanitizeCrmString(
-  value: unknown,
-  options: SanitizeCrmStringOptions = {},
-): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  const trimmed = value.trim();
-  const lower = trimmed.toLowerCase();
-
-  if (PLACEHOLDER_STRINGS.has(lower) || REPEATED_X_PATTERN.test(trimmed)) {
-    return null;
-  }
-
-  if (options.rejectZero && trimmed === '0') {
-    return null;
-  }
-
-  return trimmed;
-}
 
 /**
  * Sanitizes GCLID values, discarding placeholder tokens such as 'UniqueGCLID' and '0'.
@@ -112,25 +71,6 @@ export function extractFacebookAdName(value: unknown): string | null {
     }
   }
   return null;
-}
-
-/**
- * Guards against Zoho placeholder phones (e.g. '000000000', 'xxxxxx', 'NA') before
- * delegating to normalizePhoneNumber().
- */
-export function sanitizeAndNormalizePhone(
-  phoneRaw: unknown,
-  countryCodeRaw?: string | null,
-): string | null {
-  const cleaned = sanitizeCrmString(phoneRaw, { rejectZero: true });
-  if (!cleaned) {
-    return null;
-  }
-  const digitsOnly = cleaned.replace(/\D/g, '');
-  if (!digitsOnly || /^0+$/.test(digitsOnly)) {
-    return null;
-  }
-  return normalizePhoneNumber(cleaned, null, countryCodeRaw ?? null);
 }
 
 /**

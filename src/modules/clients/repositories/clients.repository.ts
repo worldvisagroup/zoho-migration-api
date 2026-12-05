@@ -9,6 +9,8 @@ import type {
   MigratedContactEntity,
   MigratedLeadDocument,
   MigratedLeadEntity,
+  MigratedVisaApplicationDocument,
+  MigratedVisaApplicationEntity,
 } from '../../../database/schema/index.js';
 import type {
   ClientBatchIdentities,
@@ -27,6 +29,8 @@ export class ClientsRepository implements IClientsRepository {
     private readonly invoiceModel: Model<MigratedBooksInvoiceDocument>,
     @InjectModel('MigratedBooksContact')
     private readonly booksContactModel: Model<MigratedBooksContactDocument>,
+    @InjectModel('MigratedVisaApplication')
+    private readonly visaAppModel: Model<MigratedVisaApplicationDocument>,
   ) { }
 
   /**
@@ -205,5 +209,54 @@ export class ClientsRepository implements IClientsRepository {
     }
 
     return invoicesByClientKey;
+  }
+
+  /**
+   * Batch finds all related Visa Applications sorted latest first, grouped strictly by _zoho_contact_id or _zoho_lead_id.
+   */
+  async batchFindVisaApplications(
+    zohoIds: string[],
+    type: 'leads' | 'contacts',
+  ): Promise<Map<string, MigratedVisaApplicationEntity[]>> {
+    const uniqueIds = [...new Set(zohoIds.filter(Boolean))];
+    if (uniqueIds.length === 0) {
+      return new Map();
+    }
+
+    const filterKey = type === 'contacts' ? '_zoho_contact_id' : '_zoho_lead_id';
+
+    const visaApps = await this.visaAppModel
+      .find({ [filterKey]: { $in: uniqueIds } })
+      .select({
+        zoho_id: 1,
+        Email: 1,
+        Secondary_Email: 1,
+        Phone: 1,
+        _zoho_contact_id: 1,
+        _zoho_lead_id: 1,
+        Created_Time: 1,
+      })
+      .sort({ Created_Time: -1 })
+      .lean<MigratedVisaApplicationEntity[]>()
+      .exec();
+
+    const visaMap = new Map<string, MigratedVisaApplicationEntity[]>();
+    for (const v of visaApps) {
+      const r = v as unknown as Record<string, unknown>;
+      const key =
+        type === 'contacts'
+          ? (v._zoho_contact_id as string | undefined)
+          : (r['_zoho_lead_id'] as string | undefined);
+
+      if (key) {
+        const list = visaMap.get(key) ?? [];
+        if (!list.some(existing => existing.zoho_id && existing.zoho_id === v.zoho_id)) {
+          list.push(v);
+          visaMap.set(key, list);
+        }
+      }
+    }
+
+    return visaMap;
   }
 }

@@ -7,7 +7,7 @@ import {
   normalizeMaritalStatus,
   normalizePhoneNumber,
   normalizeZohoTimestamp,
-  sanitizeEmail,
+  sanitizeAndNormalizePhone,
   selectBestInvoice,
   type RecordAddressInput,
 } from '../../../common/utils/index.js';
@@ -15,10 +15,13 @@ import type {
   MigratedBooksInvoiceEntity,
   MigratedContactEntity,
   MigratedLeadEntity,
+  MigratedVisaApplicationEntity,
 } from '../../../database/schema/index.js';
 import { ClientItemDto, ClientsResponseDto, type QueryClientsDto } from '../dto/index.js';
 import type { ClientBatchIdentities } from '../repositories/clients.repository.interface.js';
 import { ClientsRepository } from '../repositories/clients.repository.js';
+
+const DUMMY_PHONE_PLACEHOLDER = '+919999999999';
 
 @Injectable()
 export class ClientsService {
@@ -62,27 +65,32 @@ export class ClientsService {
       return new ClientsResponseDto([], total, page, limit);
     }
 
+    // Resolve linked Visa Applications first so fallback emails can also match Books invoices
+    const zohoIds = rawRecords.map(r => r.zoho_id).filter(Boolean);
+    const visaAppMap = await this.clientsRepository.batchFindVisaApplications(zohoIds, type);
+
     // Collect batch identities for single-roundtrip invoice fetching
-    const batchIdentities = this.extractBatchIdentities(rawRecords);
+    const batchIdentities = this.extractBatchIdentities(rawRecords, visaAppMap);
     const invoiceMap = await this.clientsRepository.findInvoicesForClients(batchIdentities);
 
     // Transform records
     const transformedClients: ClientItemDto[] = rawRecords.map(record =>
-      this.transformRecordToClient(record, type, invoiceMap),
+      this.transformRecordToClient(record, type, invoiceMap, visaAppMap),
     );
 
     return new ClientsResponseDto(transformedClients, total, page, limit);
   }
 
   /**
-   * Collects Zoho IDs, MongoDB _ids, and valid emails for the current page batch.
+   * Collects Zoho IDs, MongoDB _ids, and valid resolved emails for the current page batch.
    */
   private extractBatchIdentities(
     records: (MigratedLeadEntity | MigratedContactEntity)[],
+    visaAppMap: Map<string, MigratedVisaApplicationEntity[]>,
   ): ClientBatchIdentities {
     const zohoIds: string[] = [];
     const internalIds: string[] = [];
-    const emails: string[] = [];
+    const emailsSet = new Set<string>();
 
     for (const record of records) {
       if (record.zoho_id) {
@@ -91,15 +99,76 @@ export class ClientsService {
       if (record._id) {
         internalIds.push(String(record._id));
       }
-      if (record.Email) {
-        const cleanEmail = sanitizeEmail(record.Email);
-        if (cleanEmail) {
-          emails.push(cleanEmail);
-        }
+      const linkedVisaApps = record.zoho_id ? (visaAppMap.get(record.zoho_id) ?? []) : [];
+      const resolvedEmail = this.resolveEmailWithVisaFallback(record, linkedVisaApps);
+      if (resolvedEmail) {
+        emailsSet.add(resolvedEmail);
       }
     }
 
-    return { zohoIds, internalIds, emails };
+    return { zohoIds, internalIds, emails: Array.from(emailsSet) };
+  }
+
+  private stripDummyPhone(phone: string | null): string | null {
+    return phone === DUMMY_PHONE_PLACEHOLDER ? null : phone;
+  }
+
+  /**
+   * Resolves normalized email from the primary CRM record, falling back to linked Visa Applications.
+   */
+  private resolveEmailWithVisaFallback(
+    record: MigratedLeadEntity | MigratedContactEntity,
+    linkedVisaApps: MigratedVisaApplicationEntity[],
+  ): string | null {
+    const primary = normalizeEmail(record.Email, record.Secondary_Email);
+    if (primary) {
+      return primary;
+    }
+
+    for (const va of linkedVisaApps) {
+      const fallback = normalizeEmail(va.Email, va.Secondary_Email);
+      if (fallback) {
+        return fallback;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Resolves primary and secondary E.164 phone numbers, falling back to linked Visa Application Phone
+   * when both CRM Phone and Mobile are missing or dummy placeholders.
+   */
+  private resolvePhonesWithVisaFallback(
+    record: MigratedLeadEntity | MigratedContactEntity,
+    linkedVisaApps: MigratedVisaApplicationEntity[],
+  ): { phone: string | null; secondaryPhone: string | null } {
+    const normalizedPhone = record.Phone
+      ? this.stripDummyPhone(normalizePhoneNumber(record.Phone, null, record.Country_Code))
+      : null;
+    const normalizedMobile = record.Mobile
+      ? this.stripDummyPhone(normalizePhoneNumber(record.Mobile, null, record.Country_Code))
+      : null;
+
+    const primaryPhone = normalizedPhone || normalizedMobile;
+    if (primaryPhone) {
+      const secondaryPhone =
+        normalizedPhone && normalizedMobile && normalizedPhone !== normalizedMobile
+          ? normalizedMobile
+          : null;
+      return { phone: primaryPhone, secondaryPhone };
+    }
+
+    for (const va of linkedVisaApps) {
+      const fallbackPhone = this.stripDummyPhone(
+        sanitizeAndNormalizePhone(va.Phone, record.Country_Code),
+      );
+      if (fallbackPhone) {
+        return { phone: fallbackPhone, secondaryPhone: null };
+      }
+    }
+
+    return { phone: null, secondaryPhone: null };
   }
 
   /**
@@ -109,21 +178,12 @@ export class ClientsService {
     record: MigratedLeadEntity | MigratedContactEntity,
     type: 'leads' | 'contacts',
     invoiceMap: Map<string, MigratedBooksInvoiceEntity[]>,
+    visaAppMap: Map<string, MigratedVisaApplicationEntity[]>,
   ): ClientItemDto {
     const names = extractNames(record.First_Name, record.Last_Name, record.Full_Name);
-    const email = normalizeEmail(record.Email, record.Secondary_Email);
-    const normalizedPhone = record.Phone
-      ? normalizePhoneNumber(record.Phone, null, record.Country_Code)
-      : null;
-    const normalizedMobile = record.Mobile
-      ? normalizePhoneNumber(record.Mobile, null, record.Country_Code)
-      : null;
-
-    const phone = normalizedPhone || normalizedMobile;
-    const secondaryPhone =
-      normalizedPhone && normalizedMobile && normalizedPhone !== normalizedMobile
-        ? normalizedMobile
-        : null;
+    const linkedVisaApps = record.zoho_id ? (visaAppMap.get(record.zoho_id) ?? []) : [];
+    const email = this.resolveEmailWithVisaFallback(record, linkedVisaApps);
+    const { phone, secondaryPhone } = this.resolvePhonesWithVisaFallback(record, linkedVisaApps);
 
 
 
@@ -182,8 +242,8 @@ export class ClientsService {
       firstName: names.firstName,
       lastName: names.lastName,
       email,
-      phone: phone === "+919999999999" ? null : phone,
-      secondaryPhone: secondaryPhone === "+919999999999" ? null : secondaryPhone,
+      phone,
+      secondaryPhone,
       dob,
       maritalStatus,
       address,

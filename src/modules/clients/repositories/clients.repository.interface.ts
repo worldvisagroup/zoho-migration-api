@@ -2,6 +2,7 @@ import type {
   MigratedBooksInvoiceEntity,
   MigratedContactEntity,
   MigratedLeadEntity,
+  MigratedVisaApplicationEntity,
 } from '../../../database/schema/index.js';
 
 /**
@@ -81,4 +82,16 @@ export interface IClientsRepository {
   findInvoicesForClients(
     identities: ClientBatchIdentities,
   ): Promise<Map<string, MigratedBooksInvoiceEntity[]>>;
+
+  /**
+   * Batch fetches related Visa Applications sorted latest first, grouped strictly by _zoho_contact_id or _zoho_lead_id.
+   *
+   * @param zohoIds - Zoho IDs of CRM leads or contacts
+   * @param type - Entity type ('leads' | 'contacts')
+   * @returns Map keyed by parent Zoho ID pointing to deduplicated Visa Applications sorted by Created_Time DESC
+   */
+  batchFindVisaApplications(
+    zohoIds: string[],
+    type: 'leads' | 'contacts',
+  ): Promise<Map<string, MigratedVisaApplicationEntity[]>>;
 }

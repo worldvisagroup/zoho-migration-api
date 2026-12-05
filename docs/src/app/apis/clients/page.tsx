@@ -211,16 +211,16 @@ export default function ClientsApiDocPage() {
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-emerald-400">email</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">string | null</td>
-                  <td className="px-4 py-2.5 font-mono text-sky-300">Email, Secondary_Email</td>
-                  <td className="px-4 py-2.5 font-mono text-sky-300">Email, Secondary_Email</td>
-                  <td className="px-4 py-2.5">Lowercased, whitespace stripped. Null if missing or invalid.</td>
+                  <td className="px-4 py-2.5 font-mono text-sky-300">Email, Secondary_Email, Visa App</td>
+                  <td className="px-4 py-2.5 font-mono text-sky-300">Email, Secondary_Email, Visa App</td>
+                  <td className="px-4 py-2.5">Lowercased, whitespace stripped; falls back to linked Visa Applications when missing. Null if missing/invalid.</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-emerald-400">phone</td>
                   <td className="px-4 py-2.5 font-mono text-slate-400">string | null</td>
-                  <td className="px-4 py-2.5 font-mono text-sky-300">Phone, Mobile, Country_Code</td>
-                  <td className="px-4 py-2.5 font-mono text-sky-300">Phone, Mobile, Country_Code</td>
-                  <td className="px-4 py-2.5">Primary phone formatted to international E.164. Evaluates <code className="font-mono">Phone</code>, falling back to <code className="font-mono">Mobile</code>. Null if unparseable.</td>
+                  <td className="px-4 py-2.5 font-mono text-sky-300">Phone, Mobile, Country_Code, Visa App</td>
+                  <td className="px-4 py-2.5 font-mono text-sky-300">Phone, Mobile, Country_Code, Visa App</td>
+                  <td className="px-4 py-2.5">Primary phone formatted to E.164 (<code className="font-mono">Phone</code> &rarr; <code className="font-mono">Mobile</code> &rarr; linked Visa App <code className="font-mono">Phone</code>), rejecting dummy placeholders. Null if unparseable.</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono font-semibold text-emerald-400">secondaryPhone</td>
@@ -298,31 +298,31 @@ export default function ClientsApiDocPage() {
 
             {/* Email Sanitization */}
             <div className="rounded-xl border border-slate-800 bg-[#0c1322] p-4 space-y-2">
-              <span className="font-semibold text-white text-sm block">2. Email Sanitization</span>
+              <span className="font-semibold text-white text-sm block">2. Email Sanitization &amp; Visa Fallback</span>
               <p className="text-slate-300 leading-relaxed">
-                Uses <code className="font-mono text-emerald-300">normalizeEmail()</code>:
+                Uses <code className="font-mono text-emerald-300">normalizeEmail()</code> with Visa Application fallback:
               </p>
               <ul className="list-disc list-inside space-y-1 text-slate-400">
                 <li>Evaluates primary <code className="font-mono">Email</code>, falling back to <code className="font-mono">Secondary_Email</code>.</li>
-                <li>Lowercases string and strips all internal and trailing whitespace.</li>
-                <li>Rejects strings without <code className="font-mono">@</code> or literals like <code className="font-mono">&quot;null&quot;</code>.</li>
+                <li>If missing on CRM, falls back to linked Visa Applications (<code className="font-mono">_zoho_contact_id</code> / <code className="font-mono">_zoho_lead_id</code>, newest first).</li>
+                <li>Lowercases string, strips whitespace, and rejects invalid/literal <code className="font-mono">&quot;null&quot;</code> values.</li>
                 <li>
-                  <strong>Fallback:</strong> If missing or invalid, returns <code className="text-slate-200 font-mono">null</code>.
+                  <strong>Fallback:</strong> If missing everywhere, returns <code className="text-slate-200 font-mono">null</code>.
                 </li>
               </ul>
             </div>
 
             {/* Phone Normalization */}
             <div className="rounded-xl border border-slate-800 bg-[#0c1322] p-4 space-y-2">
-              <span className="font-semibold text-white text-sm block">3. Dual Phone Resolution &amp; Deduplication</span>
+              <span className="font-semibold text-white text-sm block">3. Dual Phone Resolution, Deduplication &amp; Visa Fallback</span>
               <p className="text-slate-300 leading-relaxed">
-                Uses <code className="font-mono text-amber-300">normalizePhoneNumber()</code> with <code className="font-mono text-slate-300">libphonenumber-js</code>:
+                Uses <code className="font-mono text-amber-300">normalizePhoneNumber()</code> &amp; <code className="font-mono text-amber-300">sanitizeAndNormalizePhone()</code>:
               </p>
               <ul className="list-disc list-inside space-y-1 text-slate-400">
-                <li>Evaluates both <code className="font-mono">Phone</code> and <code className="font-mono">Mobile</code> independently with <code className="font-mono">Country_Code</code>.</li>
+                <li>Evaluates both <code className="font-mono">Phone</code> and <code className="font-mono">Mobile</code> independently with <code className="font-mono">Country_Code</code>, rejecting <code className="font-mono">+919999999999</code>.</li>
                 <li><strong>Both Distinct:</strong> <code className="font-mono">phone</code> receives <code className="font-mono">Phone</code>, <code className="font-mono">secondaryPhone</code> receives <code className="font-mono">Mobile</code>.</li>
                 <li><strong>Both Identical:</strong> <code className="font-mono">phone</code> receives the number, <code className="font-mono">secondaryPhone</code> is <code className="text-slate-400 font-mono">null</code>.</li>
-                <li><strong>Single / Neither:</strong> Whichever exists maps to <code className="font-mono">phone</code>, or both resolve to <code className="text-slate-400 font-mono">null</code>.</li>
+                <li><strong>Neither Valid:</strong> Falls back to linked Visa Application <code className="font-mono">Phone</code> (newest first), else both resolve to <code className="text-slate-400 font-mono">null</code>.</li>
               </ul>
             </div>
 
@@ -508,9 +508,9 @@ export default function ClientsApiDocPage() {
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono text-emerald-400 font-semibold">email</td>
-                  <td className="px-4 py-2.5">Both emails missing or invalid</td>
-                  <td className="px-4 py-2.5">Null assignment</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-400 font-bold">null</td>
+                  <td className="px-4 py-2.5">Both emails missing or invalid on CRM record</td>
+                  <td className="px-4 py-2.5">Falls back to linked Visa App <code className="font-mono">Email</code> / <code className="font-mono">Secondary_Email</code> &rarr; <code className="font-mono text-slate-400">null</code></td>
+                  <td className="px-4 py-2.5 font-mono text-slate-200">Visa App email or null</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono text-emerald-400 font-semibold">phone</td>
@@ -520,9 +520,9 @@ export default function ClientsApiDocPage() {
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono text-emerald-400 font-semibold">phone</td>
-                  <td className="px-4 py-2.5">Both <code className="font-mono">Phone</code> and <code className="font-mono">Mobile</code> missing/invalid</td>
-                  <td className="px-4 py-2.5">Null assignment</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-400 font-bold">null</td>
+                  <td className="px-4 py-2.5">Both <code className="font-mono">Phone</code> and <code className="font-mono">Mobile</code> missing/invalid/dummy</td>
+                  <td className="px-4 py-2.5">Falls back to linked Visa App <code className="font-mono">Phone</code> &rarr; <code className="font-mono text-slate-400">null</code></td>
+                  <td className="px-4 py-2.5 font-mono text-slate-200">Visa App E.164 or null</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-2.5 font-mono text-emerald-400 font-semibold">secondaryPhone</td>

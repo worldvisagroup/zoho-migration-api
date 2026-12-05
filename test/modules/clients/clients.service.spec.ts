@@ -5,6 +5,7 @@ import type {
   MigratedBooksInvoiceEntity,
   MigratedContactEntity,
   MigratedLeadEntity,
+  MigratedVisaApplicationEntity,
 } from '../../../src/database/schema/index.js';
 
 describe('ClientsService', () => {
@@ -13,6 +14,7 @@ describe('ClientsService', () => {
     findLeads: ReturnType<typeof vi.fn>;
     findContacts: ReturnType<typeof vi.fn>;
     findInvoicesForClients: ReturnType<typeof vi.fn>;
+    batchFindVisaApplications: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -20,6 +22,7 @@ describe('ClientsService', () => {
       findLeads: vi.fn(),
       findContacts: vi.fn(),
       findInvoicesForClients: vi.fn(),
+      batchFindVisaApplications: vi.fn().mockResolvedValue(new Map()),
     };
 
     service = new ClientsService(mockRepo as unknown as ClientsRepository);
@@ -325,6 +328,127 @@ describe('ClientsService', () => {
 
         expect(client.phone).toBeNull();
         expect(client.secondaryPhone).toBeNull();
+      });
+    });
+
+    describe('linked Visa Application email and phone fallback', () => {
+      it('should fall back to linked Visa Application Email/Secondary_Email and Phone for contacts and pass fallback email to invoice lookup', async () => {
+        const mockContact: MigratedContactEntity = {
+          zoho_id: 'contact_va_fallback',
+          First_Name: 'Priya',
+          Last_Name: 'Nair',
+          Email: null,
+          Secondary_Email: null,
+          Phone: null,
+          Mobile: null,
+          Country_Code: 'IN',
+          Created_Time: new Date('2024-02-01T10:00:00Z'),
+          Modified_Time: new Date('2024-02-05T10:00:00Z'),
+        };
+
+        const mockVisaApp: MigratedVisaApplicationEntity = {
+          zoho_id: 'va_1',
+          _zoho_contact_id: 'contact_va_fallback',
+          Email: null,
+          Secondary_Email: 'Priya.Nair@Example.com',
+          Phone: '9876500001',
+        };
+
+        mockRepo.findContacts.mockResolvedValue({ records: [mockContact], total: 1 });
+        mockRepo.batchFindVisaApplications.mockResolvedValue(
+          new Map([['contact_va_fallback', [mockVisaApp]]]),
+        );
+        mockRepo.findInvoicesForClients.mockResolvedValue(new Map());
+
+        const result = await service.getClients({ type: 'contacts', page: 1, limit: 10 });
+        const client = result.data[0]!;
+
+        expect(mockRepo.batchFindVisaApplications).toHaveBeenCalledWith(
+          ['contact_va_fallback'],
+          'contacts',
+        );
+        expect(mockRepo.findInvoicesForClients).toHaveBeenCalledWith({
+          zohoIds: ['contact_va_fallback'],
+          internalIds: [],
+          emails: ['priya.nair@example.com'],
+        });
+        expect(client.email).toBe('priya.nair@example.com');
+        expect(client.phone).toBe('+919876500001');
+        expect(client.secondaryPhone).toBeNull();
+      });
+
+      it('should fall back to linked Visa Application for leads matched by _zoho_lead_id and skip dummy +919999999999 / placeholder numbers', async () => {
+        const mockLead: MigratedLeadEntity = {
+          zoho_id: 'lead_va_fallback',
+          First_Name: 'Rohan',
+          Last_Name: 'Verma',
+          Email: null,
+          Phone: '9999999999',
+          Mobile: null,
+          Country_Code: 'IN',
+          Created_Time: new Date('2024-03-01T10:00:00Z'),
+          Modified_Time: new Date('2024-03-02T10:00:00Z'),
+        };
+
+        const latestVisaWithPlaceholder: MigratedVisaApplicationEntity = {
+          zoho_id: 'va_newest',
+          Email: null,
+          Phone: '0000000000',
+        };
+        const olderValidVisa: MigratedVisaApplicationEntity = {
+          zoho_id: 'va_older',
+          Email: 'rohan.verma@example.com',
+          Phone: '9876543219',
+        };
+
+        mockRepo.findLeads.mockResolvedValue({ records: [mockLead], total: 1 });
+        mockRepo.batchFindVisaApplications.mockResolvedValue(
+          new Map([['lead_va_fallback', [latestVisaWithPlaceholder, olderValidVisa]]]),
+        );
+        mockRepo.findInvoicesForClients.mockResolvedValue(new Map());
+
+        const result = await service.getClients({ type: 'leads', page: 1, limit: 10 });
+        const client = result.data[0]!;
+
+        expect(mockRepo.batchFindVisaApplications).toHaveBeenCalledWith(
+          ['lead_va_fallback'],
+          'leads',
+        );
+        expect(client.email).toBe('rohan.verma@example.com');
+        expect(client.phone).toBe('+919876543219');
+        expect(client.secondaryPhone).toBeNull();
+      });
+
+      it('should prefer primary CRM Email and Phone over linked Visa Application values', async () => {
+        const mockContact: MigratedContactEntity = {
+          zoho_id: 'contact_primary',
+          First_Name: 'Asha',
+          Last_Name: 'K',
+          Email: 'primary@example.com',
+          Phone: '9876543210',
+          Country_Code: 'IN',
+          Created_Time: new Date('2024-04-01T10:00:00Z'),
+          Modified_Time: new Date('2024-04-02T10:00:00Z'),
+        };
+
+        const mockVisaApp: MigratedVisaApplicationEntity = {
+          zoho_id: 'va_other',
+          _zoho_contact_id: 'contact_primary',
+          Email: 'visa@example.com',
+          Phone: '9111111111',
+        };
+
+        mockRepo.findContacts.mockResolvedValue({ records: [mockContact], total: 1 });
+        mockRepo.batchFindVisaApplications.mockResolvedValue(
+          new Map([['contact_primary', [mockVisaApp]]]),
+        );
+        mockRepo.findInvoicesForClients.mockResolvedValue(new Map());
+
+        const result = await service.getClients({ type: 'contacts', page: 1, limit: 10 });
+        const client = result.data[0]!;
+
+        expect(client.email).toBe('primary@example.com');
+        expect(client.phone).toBe('+919876543210');
       });
     });
   });

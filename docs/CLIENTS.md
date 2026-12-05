@@ -6,7 +6,7 @@
 - **Repositories:** [`ClientsRepository`](file:///e:/World%20visa/zoho-api/src/modules/clients/repositories/clients.repository.ts)
 - **Authentication:** `x-api-key: <API_KEY>` (Required header, 401 Unauthorized if missing/invalid)
 - **Source Collections:** `migrated_leads` ([`MigratedLeadModel`](file:///e:/World%20visa/zoho-api/src/database/schema/migrated-lead.schema.ts)) and `migrated_contacts` ([`MigratedContactModel`](file:///e:/World%20visa/zoho-api/src/database/schema/migrated-contact.schema.ts))
-- **Related Collections:** `migrated_books_invoices`, `migrated_books_contacts`
+- **Related Collections:** `migrated_books_invoices`, `migrated_books_contacts`, `migrated_visa_applications`
 - **Status:** Complete & Production Ready
 
 ---
@@ -43,8 +43,8 @@ Direct mapping from MongoDB `migrated_leads` and `migrated_contacts` to `ClientI
 | `externalId` | `string` | `zoho_id` | `zoho_id` | Direct 1:1 copy of Zoho unique string ID. |
 | `firstName` | `string` | `First_Name`, `Full_Name` | `First_Name`, `Full_Name` | Title-Cased via `extractNames()`. Falls back to tokenizing `Full_Name`. |
 | `lastName` | `string` | `Last_Name`, `Full_Name` | `Last_Name`, `Full_Name` | Title-Cased via `extractNames()`. Captures final token. Mononyms map to `lastName`. |
-| `email` | `string \| null` | `Email`, `Secondary_Email` | `Email`, `Secondary_Email` | Lowercased, whitespace stripped. Null if missing or invalid. |
-| `phone` | `string \| null` | `Phone`, `Mobile`, `Country_Code` | `Phone`, `Mobile`, `Country_Code` | Primary phone formatted to E.164. Evaluates `Phone`, falling back to `Mobile`. Null if unparseable. |
+| `email` | `string \| null` | `Email`, `Secondary_Email`, Visa App `Email`/`Secondary_Email` | `Email`, `Secondary_Email`, Visa App `Email`/`Secondary_Email` | Lowercased, whitespace stripped; falls back to linked Visa Applications if missing. Null if missing/invalid. |
+| `phone` | `string \| null` | `Phone`, `Mobile`, `Country_Code`, Visa App `Phone` | `Phone`, `Mobile`, `Country_Code`, Visa App `Phone` | Primary phone formatted to E.164 (`Phone` &rarr; `Mobile` &rarr; linked Visa App `Phone`), rejecting dummy placeholders. Null if unparseable. |
 | `secondaryPhone` | `string \| null` | `Phone`, `Mobile`, `Country_Code` | `Phone`, `Mobile`, `Country_Code` | Secondary phone formatted to E.164. Emitted when both `Phone` and `Mobile` are valid and distinct. Null if missing, invalid, or duplicate. |
 | `dob` | `string \| null` | `Dob` | `DOB` | Parsed to UTC midnight ISO string (`YYYY-MM-DDTHH:mm:ss.000Z`) to prevent timezone shifts. |
 | `maritalStatus` | `StandardMaritalStatus \| null` | `marital_status` | `marital_status` | Normalized to `single`, `married`, `divorced`, `widowed`, or `null`. |
@@ -62,20 +62,21 @@ Direct mapping from MongoDB `migrated_leads` and `migrated_contacts` to `ClientI
 - **Mononyms:** Single words (e.g. *"Asha"*) map to `lastName`, with `firstName = ""`.
 - Converts names to Title Case, preserving hyphens (*Mary-Jane*) and apostrophes (*O'Connor*).
 
-### 2. Email Sanitization (`normalizeEmail`)
+### 2. Email Sanitization (`normalizeEmail` &amp; Visa Application Fallback)
 - Evaluates primary `Email`, falling back to `Secondary_Email`.
-- Lowercases string and strips all internal and trailing whitespace.
-- Rejects strings without `@` or literals like `"null"`.
-- **Fallback:** If missing or invalid, returns `null`.
+- If missing or invalid on the CRM record, falls back to linked Visa Applications matched strictly by `_zoho_contact_id` (for `type=contacts`) or `_zoho_lead_id` (for `type=leads`), ordered newest first (`Created_Time DESC`), checking `Email` then `Secondary_Email`.
+- Lowercases string and strips all internal and trailing whitespace, and rejects strings without `@` or literals like `"null"`.
+- Also supplies resolved fallback emails to the Zoho Books invoice batch query.
+- **Fallback:** If missing or invalid everywhere, returns `null`.
 
-### 3. Dual Phone Resolution & Deduplication (`normalizePhoneNumber`)
+### 3. Dual Phone Resolution, Deduplication &amp; Visa Application Fallback
 - **Primary & Secondary Normalization:**
-  - Evaluates both `Phone` and `Mobile` independently with `Country_Code` text (e.g. *"+91 - India"* &rarr; `IN`, *"+1 - USA"* &rarr; `US`), formatting valid numbers into strict international E.164.
+  - Evaluates both `Phone` and `Mobile` independently with `Country_Code` text (e.g. *"+91 - India"* &rarr; `IN`, *"+1 - USA"* &rarr; `US`), formatting valid numbers into strict international E.164 and rejecting dummy `+919999999999`.
 - **Deduplication Ladder:**
   - **Both Valid & Distinct:** `phone` receives normalized `Phone`, and `secondaryPhone` receives normalized `Mobile`.
   - **Both Valid & Identical:** `phone` receives the normalized number, and `secondaryPhone` resolves to `null` to eliminate duplicate entries.
   - **Single Number Present:** Whichever number is valid is assigned to `phone`, and `secondaryPhone` resolves to `null`.
-  - **Neither Valid:** Both `phone` and `secondaryPhone` resolve to `null`.
+  - **Neither Valid:** Falls back to linked Visa Application `Phone` (newest first, via `sanitizeAndNormalizePhone`, rejecting placeholders like `000000000`, `xxxxxx`, `NA`, and `+919999999999`), or `null` if unavailable. `secondaryPhone` remains `null`.
 
 ### 4. Timezone-Neutral Date of Birth & Marital Status
 - **DOB Normalization:** Reads `Dob` (Leads) or `DOB` (Contacts). Parses `YYYY-MM-DD` explicitly as UTC midnight (`00:00:00.000Z`) to prevent timezone shifts across continents.
@@ -119,9 +120,9 @@ Direct mapping from MongoDB `migrated_leads` and `migrated_contacts` to `ClientI
 | `firstName` | Missing `First_Name` | Extracts earlier tokens from `Full_Name` | Parsed token or `""` |
 | `lastName` | Missing `Last_Name` | Extracts final token from `Full_Name` | Parsed token or `""` |
 | `email` | Missing primary `Email` | Falls back to `Secondary_Email` | Cleaned secondary email |
-| `email` | Both emails missing or invalid | Null assignment | `null` |
+| `email` | Both emails missing or invalid on CRM record | Falls back to linked Visa App `Email` / `Secondary_Email` &rarr; `null` | Resolved Visa App email or `null` |
 | `phone` | Missing `Phone` | Falls back to `Mobile` | Normalized E.164 mobile |
-| `phone` | Both `Phone` and `Mobile` missing/invalid | Null assignment | `null` |
+| `phone` | Both `Phone` and `Mobile` missing/invalid/dummy | Falls back to linked Visa App `Phone` &rarr; `null` | Normalized Visa App E.164 or `null` |
 | `secondaryPhone` | Missing `Mobile`, unparseable, or identical to `phone` | Deduplication / null assignment | `null` |
 | `secondaryPhone` | Both `Phone` and `Mobile` valid and distinct | Emits normalized mobile | Normalized E.164 secondary mobile |
 | `dob` | Missing or invalid date string | Validation fails | `null` |

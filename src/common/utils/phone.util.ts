@@ -3,6 +3,7 @@ import {
   parsePhoneNumberFromString,
   type CountryCode,
 } from 'libphonenumber-js';
+import { sanitizeCrmString } from './crm-string.util.js';
 
 /**
  * Parsed representation of country information extracted from Country_Code field.
@@ -687,4 +688,23 @@ export function normalizePhoneNumber(
   }
 
   return defaultPhone;
+}
+
+/**
+ * Guards against Zoho placeholder phones (e.g. '000000000', 'xxxxxx', 'NA') before
+ * delegating to normalizePhoneNumber().
+ */
+export function sanitizeAndNormalizePhone(
+  phoneRaw: unknown,
+  countryCodeRaw?: string | null,
+): string | null {
+  const cleaned = sanitizeCrmString(phoneRaw, { rejectZero: true });
+  if (!cleaned) {
+    return null;
+  }
+  const digitsOnly = cleaned.replace(/\D/g, '');
+  if (!digitsOnly || /^0+$/.test(digitsOnly)) {
+    return null;
+  }
+  return normalizePhoneNumber(cleaned, null, countryCodeRaw ?? null);
 }

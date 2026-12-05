@@ -24,7 +24,7 @@ export class ClientsController {
   @ApiOperation({
     summary: 'Retrieve migrated clients for database migration',
     description:
-      'Fetches records from either Zoho Leads or Contacts, normalizes all contact, demographic, and timestamp fields, resolves billing address prioritizing Zoho Books invoices with fallback to CRM address fields, and provides paginated results ordered from oldest to newest Created_Time.',
+      'Fetches records from either Zoho Leads or Contacts, normalizes all contact, demographic, and timestamp fields (falling back to linked visa applications matched strictly by _zoho_contact_id/_zoho_lead_id when email or phone is missing), resolves billing address prioritizing Zoho Books invoices with fallback to CRM address fields, and provides paginated results ordered from oldest to newest Created_Time.',
   })
   @ApiOkResponse({
     description: 'Paginated migration client list in standardized format',

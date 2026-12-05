@@ -5,6 +5,7 @@ import {
   MigratedBooksInvoiceModel,
   MigratedContactModel,
   MigratedLeadModel,
+  MigratedVisaApplicationModel,
 } from '../../database/schema/index.js';
 import { ClientsController } from './controllers/clients.controller.js';
 import { ClientsRepository } from './repositories/clients.repository.js';
@@ -17,6 +18,7 @@ import { ClientsService } from './services/clients.service.js';
       { name: 'MigratedContact', schema: MigratedContactModel.schema },
       { name: 'MigratedBooksInvoice', schema: MigratedBooksInvoiceModel.schema },
       { name: 'MigratedBooksContact', schema: MigratedBooksContactModel.schema },
+      { name: 'MigratedVisaApplication', schema: MigratedVisaApplicationModel.schema },
     ]),
   ],
   controllers: [ClientsController],

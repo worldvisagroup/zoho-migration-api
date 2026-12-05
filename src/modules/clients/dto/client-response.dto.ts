@@ -81,7 +81,8 @@ export class ClientItemDto {
   lastName: string;
 
   @ApiProperty({
-    description: 'Normalized lowercase email address, or null if missing/unparseable',
+    description:
+      'Normalized lowercase email address (with linked visa application fallback), or null if missing/unparseable',
     example: 'jane.doe@example.com',
     type: String,
     nullable: true,
@@ -89,7 +90,8 @@ export class ClientItemDto {
   email: string | null;
 
   @ApiProperty({
-    description: 'International E.164 formatted phone number, or null if missing/unparseable',
+    description:
+      'International E.164 formatted phone number (with linked visa application fallback), or null if missing/unparseable',
     example: '+919876543210',
     type: String,
     nullable: true,
